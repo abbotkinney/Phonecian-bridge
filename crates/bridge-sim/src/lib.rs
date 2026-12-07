@@ -185,6 +185,8 @@ pub enum SimEvent {
         next: NodeId,
         message: u64,
     },
+    RouteRepaired { node: NodeId, message: u64, previous_next: NodeId, new_route: Vec<NodeId> },
+    WaitingForRoute { node: NodeId, destination: NodeId, message: u64 },
     Expired {
         node: NodeId,
         message: u64,
