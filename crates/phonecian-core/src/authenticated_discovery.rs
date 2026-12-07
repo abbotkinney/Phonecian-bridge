@@ -72,7 +72,11 @@ impl SignedAdvertisement {
         let signature = signing_key
             .sign(&signing_bytes(&advertisement, &public_key))
             .to_bytes();
-        Ok(Self { advertisement, public_key, signature })
+        Ok(Self {
+            advertisement,
+            public_key,
+            signature,
+        })
     }
 
     pub fn verify(&self) -> Result<(), AuthenticationError> {
@@ -97,7 +101,10 @@ fn validate_advertisement(
         return Err(AuthenticationError::TooManyServices);
     }
     if advertisement.lease_ticks == 0
-        || advertisement.services.windows(2).any(|pair| pair[0].service_id >= pair[1].service_id)
+        || advertisement
+            .services
+            .windows(2)
+            .any(|pair| pair[0].service_id >= pair[1].service_id)
     {
         return Err(AuthenticationError::InvalidServiceList);
     }
@@ -105,9 +112,8 @@ fn validate_advertisement(
 }
 
 fn signing_bytes(advertisement: &DiscoveryAdvertisement, public_key: &[u8; 32]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(
-        DOMAIN.len() + 32 + 16 + 8 + 4 + 1 + advertisement.services.len() * 3,
-    );
+    let mut bytes =
+        Vec::with_capacity(DOMAIN.len() + 32 + 16 + 8 + 4 + 1 + advertisement.services.len() * 3);
     bytes.extend_from_slice(DOMAIN);
     bytes.extend_from_slice(public_key);
     bytes.extend_from_slice(&advertisement.origin.0);
@@ -146,7 +152,9 @@ impl AuthenticatedDiscovery {
     ) -> Result<IngestResult, AuthenticationError> {
         signed.verify()?;
         let origin = signed.advertisement.origin;
-        if self.highest_sequence.get(&origin)
+        if self
+            .highest_sequence
+            .get(&origin)
             .is_some_and(|highest| signed.advertisement.sequence <= *highest)
         {
             return Err(AuthenticationError::Replay);
@@ -157,7 +165,9 @@ impl AuthenticatedDiscovery {
             return Err(AuthenticationError::ReplayStateFull);
         }
         let sequence = signed.advertisement.sequence;
-        let result = self.table.ingest(signed.advertisement, learned_from, received_at_tick);
+        let result = self
+            .table
+            .ingest(signed.advertisement, learned_from, received_at_tick);
         if result == IngestResult::Accepted {
             self.highest_sequence.insert(origin, sequence);
         }
@@ -213,14 +223,22 @@ impl PersistentAuthenticatedDiscovery {
         let origin = signed.advertisement.origin;
         let sequence = signed.advertisement.sequence;
 
-        if self.replay.highest(&origin).is_some_and(|highest| sequence <= highest) {
-            return Err(PersistentIngestError::Authentication(AuthenticationError::Replay));
+        if self
+            .replay
+            .highest(&origin)
+            .is_some_and(|highest| sequence <= highest)
+        {
+            return Err(PersistentIngestError::Authentication(
+                AuthenticationError::Replay,
+            ));
         }
 
         // Do not burn a sequence for a new origin when the bounded live table
         // cannot admit it. Expired entries are first removed using local ticks.
         self.table.expire(received_at_tick);
-        let already_cached = self.table.remote_advertisements()
+        let already_cached = self
+            .table
+            .remote_advertisements()
             .any(|entry| entry.advertisement.origin == origin);
         if !already_cached && self.table.remote_advertisements().count() >= self.replay_capacity() {
             return Ok(IngestResult::CapacityFull);
@@ -228,7 +246,9 @@ impl PersistentAuthenticatedDiscovery {
 
         // Persist first. If disk fails, no remote advertisement is accepted.
         self.replay.advance(origin, sequence)?;
-        Ok(self.table.ingest(signed.advertisement, learned_from, received_at_tick))
+        Ok(self
+            .table
+            .ingest(signed.advertisement, learned_from, received_at_tick))
     }
 
     fn replay_capacity(&self) -> usize {
@@ -270,15 +290,24 @@ mod tests {
             sequence,
             lease_ticks,
             services: vec![
-                ServiceHint { service_id: 7, capacity_class: 2 },
-                ServiceHint { service_id: 9, capacity_class: 1 },
+                ServiceHint {
+                    service_id: 7,
+                    capacity_class: 2,
+                },
+                ServiceHint {
+                    service_id: 9,
+                    capacity_class: 1,
+                },
             ],
         };
         SignedAdvertisement::sign(advertisement, origin_key).unwrap()
     }
 
     fn temp_path() -> std::path::PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("phonecian-auth-discovery-{nonce}.bin"))
     }
 
@@ -306,10 +335,19 @@ mod tests {
         let origin = signing_key(7);
         let mut receiver = AuthenticatedDiscovery::new(NodeKey([1; 16]), 4);
         let relay = NodeKey([2; 16]);
-        assert_eq!(receiver.ingest(signed(&origin, 4, 2), relay, 5), Ok(IngestResult::Accepted));
+        assert_eq!(
+            receiver.ingest(signed(&origin, 4, 2), relay, 5),
+            Ok(IngestResult::Accepted)
+        );
         assert_eq!(receiver.expire(7), 1);
-        assert_eq!(receiver.ingest(signed(&origin, 4, 20), relay, 8), Err(AuthenticationError::Replay));
-        assert_eq!(receiver.ingest(signed(&origin, 5, 20), relay, 8), Ok(IngestResult::Accepted));
+        assert_eq!(
+            receiver.ingest(signed(&origin, 4, 20), relay, 8),
+            Err(AuthenticationError::Replay)
+        );
+        assert_eq!(
+            receiver.ingest(signed(&origin, 5, 20), relay, 8),
+            Ok(IngestResult::Accepted)
+        );
     }
 
     #[test]
@@ -321,8 +359,14 @@ mod tests {
             sequence: 1,
             lease_ticks: 10,
             services: vec![
-                ServiceHint { service_id: 9, capacity_class: 1 },
-                ServiceHint { service_id: 7, capacity_class: 1 },
+                ServiceHint {
+                    service_id: 9,
+                    capacity_class: 1,
+                },
+                ServiceHint {
+                    service_id: 7,
+                    capacity_class: 1,
+                },
             ],
         };
         assert_eq!(
@@ -347,10 +391,13 @@ mod tests {
         {
             let mut receiver = PersistentAuthenticatedDiscovery::open(local, 4, &path).unwrap();
             assert_eq!(
-                receiver.ingest(signed(&origin, 10, 20), relay, 8).err().map(|e| matches!(
-                    e,
-                    PersistentIngestError::Authentication(AuthenticationError::Replay)
-                )),
+                receiver
+                    .ingest(signed(&origin, 10, 20), relay, 8)
+                    .err()
+                    .map(|e| matches!(
+                        e,
+                        PersistentIngestError::Authentication(AuthenticationError::Replay)
+                    )),
                 Some(true)
             );
             assert!(matches!(
