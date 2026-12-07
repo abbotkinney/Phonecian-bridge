@@ -17,11 +17,13 @@ cargo test --workspace
 - G: analog gateway.
 - R: constrained relay with a small custody queue.
 
-The initial topology connects A to R and G to C. The A-to-R-to-B route begins partitioned at R-to-B. The demo queues a bounded message, observes it waiting at the relay, restores the link, and observes delivery.
+The topology includes A-to-R-to-B and an alternate A-to-G-to-C-to-B path. The original demo queues a bounded message, observes it waiting at the relay, restores the link, and observes delivery. Route discovery uses deterministic breadth-first search over currently available links; if A-to-R is removed, A can discover the gateway/archive path to B.
 
 ## Implemented behavior
 
 - Deterministic tick progression.
+- Deterministic shortest-path discovery over live links (BFS with stable NodeId tie-breaking).
+- Discovered-route injection and explicit `NoRoute` results when all paths are cut.
 - Explicit static route for each message.
 - Bounded per-node queue byte capacity.
 - Per-message maximum payload size.
@@ -39,4 +41,4 @@ Tests cover relay partition/recovery, queue and message budgets, duplicate messa
 
 ## Model limitations
 
-This is a simulation, not a routing protocol. Routes are supplied explicitly; there is no discovery, route selection, congestion control, custody transfer protocol, cryptographic authentication, MAC, signature, replay defense across restarts, persistence, or real adapter I/O. The archive is in-memory. The shared-state merge is a deterministic last-writer-wins example, not a general CRDT or proof of causal consistency. No radio transmission or physical actuation occurs.
+This is a simulation, not a routing protocol. Discovery is currently a centralized in-memory BFS over the simulator's link table, and a route is selected at injection time; there is no per-hop route repair, distributed discovery protocol, congestion control, custody transfer protocol, cryptographic authentication, MAC, signature, replay defense across restarts, persistence, or real adapter I/O. The archive is in-memory. The shared-state merge is a deterministic last-writer-wins example, not a general CRDT or proof of causal consistency. No radio transmission or physical actuation occurs.
