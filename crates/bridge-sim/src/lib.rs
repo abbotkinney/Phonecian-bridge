@@ -256,6 +256,7 @@ impl Network {
         network.set_link(NodeId::GatewayG, NodeId::C, true);
         // Alternate path: A -> G -> C -> B. It remains available if R fails.
         network.set_link(NodeId::A, NodeId::GatewayG, true);
+        network.set_link(NodeId::RelayR, NodeId::GatewayG, true);
         network.set_link(NodeId::C, NodeId::B, true);
         network
     }
@@ -511,7 +512,7 @@ impl Network {
                     continue;
                 }
 
-                let next_index = envelope.route_index + 1;
+                let mut next_index = envelope.route_index + 1;
                 let Some(mut next) = envelope.route.get(next_index).copied() else {
                     self.events.push(SimEvent::Rejected {
                         node: id,
@@ -538,7 +539,8 @@ impl Network {
                             });
                             envelope.route = route;
                             envelope.route_index = 0;
-                            next = envelope.route[1];
+                            next_index = 1;
+                            next = envelope.route[next_index];
                         }
                         _ => {
                             self.events.push(SimEvent::WaitingForLink {
@@ -748,6 +750,7 @@ mod tests {
             20,
         ))
         .unwrap();
+        net.set_link(NodeId::RelayR, NodeId::GatewayG, false);
         net.run_ticks(3);
         assert!(!net.is_delivered(1));
         assert_eq!(net.node(NodeId::RelayR).unwrap().queued_messages(), 1);
@@ -791,6 +794,51 @@ mod tests {
                 from: NodeId::A,
                 to: NodeId::B
             })
+        );
+    }
+
+    #[test]
+    fn neighbor_and_service_discovery_are_distinct() {
+        let net = Network::test_topology();
+        let neighbors = net.discover_neighbors(NodeId::A).unwrap();
+        assert_eq!(neighbors.len(), 2);
+        assert!(neighbors.iter().any(|n| n.peer == NodeId::RelayR));
+        assert!(neighbors.iter().any(|n| n.peer == NodeId::GatewayG));
+        let services = net.discover_services(NodeId::A).unwrap();
+        assert!(services
+            .iter()
+            .any(|s| s.provider == NodeId::C && s.service == "durable-archive"));
+        assert!(services
+            .iter()
+            .any(|s| s.provider == NodeId::B && s.service == "endpoint-messaging"));
+    }
+
+    #[test]
+    fn reroutes_in_flight_when_next_hop_disappears() {
+        let mut net = Network::test_topology();
+        net.inject(message(
+            91,
+            vec![NodeId::A, NodeId::RelayR, NodeId::B],
+            b"live-reroute",
+            30,
+        ))
+        .unwrap();
+        net.step();
+        net.set_link(NodeId::RelayR, NodeId::B, false);
+        net.set_link(NodeId::RelayR, NodeId::A, false);
+        net.run_ticks(8);
+        assert!(net.is_delivered(91));
+        assert!(net.events.iter().any(|event| matches!(
+            event,
+            SimEvent::RouteRepaired {
+                node: NodeId::RelayR,
+                message: 91,
+                ..
+            }
+        )));
+        assert_eq!(
+            net.delivered_message(91).unwrap().route,
+            vec![NodeId::RelayR, NodeId::GatewayG, NodeId::C, NodeId::B]
         );
     }
 
