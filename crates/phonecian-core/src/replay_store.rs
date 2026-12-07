@@ -77,7 +77,9 @@ impl ReplayStore {
 
     /// Iterate over all persisted per-origin sequence high-water marks.
     pub fn known_sequences(&self) -> impl Iterator<Item = (NodeKey, u64)> + '_ {
-        self.highest.iter().map(|(origin, sequence)| (*origin, *sequence))
+        self.highest
+            .iter()
+            .map(|(origin, sequence)| (*origin, *sequence))
     }
 
     pub fn len(&self) -> usize {
