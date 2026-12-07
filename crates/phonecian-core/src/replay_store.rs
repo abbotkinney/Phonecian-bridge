@@ -79,6 +79,10 @@ impl ReplayStore {
         self.highest.len()
     }
 
+    pub fn capacity(&self) -> usize {
+        self.max_entries
+    }
+
     pub fn is_empty(&self) -> bool {
         self.highest.is_empty()
     }
