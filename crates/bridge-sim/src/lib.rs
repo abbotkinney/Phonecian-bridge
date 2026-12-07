@@ -29,10 +29,17 @@ pub enum EvidenceKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NeighborAdvertisement { pub peer: NodeId, pub role: NodeRole }
+pub struct NeighborAdvertisement {
+    pub peer: NodeId,
+    pub role: NodeRole,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServiceAdvertisement { pub provider: NodeId, pub service: &'static str, pub role: NodeRole }
+pub struct ServiceAdvertisement {
+    pub provider: NodeId,
+    pub service: &'static str,
+    pub role: NodeRole,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
@@ -185,8 +192,17 @@ pub enum SimEvent {
         next: NodeId,
         message: u64,
     },
-    RouteRepaired { node: NodeId, message: u64, previous_next: NodeId, new_route: Vec<NodeId> },
-    WaitingForRoute { node: NodeId, destination: NodeId, message: u64 },
+    RouteRepaired {
+        node: NodeId,
+        message: u64,
+        previous_next: NodeId,
+        new_route: Vec<NodeId>,
+    },
+    WaitingForRoute {
+        node: NodeId,
+        destination: NodeId,
+        message: u64,
+    },
     Expired {
         node: NodeId,
         message: u64,
