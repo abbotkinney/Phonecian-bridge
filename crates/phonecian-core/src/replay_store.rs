@@ -134,9 +134,7 @@ impl ReplayStore {
                 .try_into()
                 .map_err(|_| ReplayStoreError::Corrupt)?,
         ) as usize;
-        if count > max_entries
-            || bytes.len() != HEADER_LEN + count * ENTRY_LEN + CHECKSUM_LEN
-        {
+        if count > max_entries || bytes.len() != HEADER_LEN + count * ENTRY_LEN + CHECKSUM_LEN {
             return Err(ReplayStoreError::Corrupt);
         }
         let payload_end = bytes.len() - CHECKSUM_LEN;
@@ -168,12 +166,13 @@ impl ReplayStore {
         Ok(entries)
     }
 
-    fn write_snapshot(
-        &self,
-        entries: &BTreeMap<NodeKey, u64>,
-    ) -> Result<(), ReplayStoreError> {
+    fn write_snapshot(&self, entries: &BTreeMap<NodeKey, u64>) -> Result<(), ReplayStoreError> {
         let bytes = Self::encode_snapshot(entries);
-        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let parent = self
+            .path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         fs::create_dir_all(parent)?;
 
         let mut temp_name = self.path.as_os_str().to_os_string();
@@ -217,8 +216,14 @@ mod tests {
         }
         let mut reopened = ReplayStore::open(&path, 4).unwrap();
         assert_eq!(reopened.highest(&node), Some(12));
-        assert!(matches!(reopened.advance(node, 12), Err(ReplayStoreError::Replay)));
-        assert!(matches!(reopened.advance(node, 11), Err(ReplayStoreError::Replay)));
+        assert!(matches!(
+            reopened.advance(node, 12),
+            Err(ReplayStoreError::Replay)
+        ));
+        assert!(matches!(
+            reopened.advance(node, 11),
+            Err(ReplayStoreError::Replay)
+        ));
         reopened.advance(node, 13).unwrap();
         let _ = fs::remove_file(path);
     }
