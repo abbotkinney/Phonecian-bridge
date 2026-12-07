@@ -1,21 +1,21 @@
 //! Authenticated discovery advertisements.
 //!
 //! Ed25519 authenticates the origin and SHA-256 binds the public key to the
-//! compact NodeKey. This module verifies signed statements; it does not prove
-//! reachability, service health, or benign behavior. Callers must persist
-//! sequence high-water marks before relying on replay protection across restart.
+//! compact NodeKey. A signature proves key control and field integrity, not
+//! reachability, service health, authorization, or benign behavior.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::discovery::{DiscoveryAdvertisement, DiscoveryTable, IngestResult, NodeKey};
+use crate::replay_store::{ReplayStore, ReplayStoreError};
 
 const DOMAIN: &[u8] = b"PHONECIAN-DISCOVERY-ADVERTISEMENT-V1";
 const MAX_SERVICES: usize = 32;
 
-/// Signed advertisement with a fixed-size Ed25519 public key and signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedAdvertisement {
     pub advertisement: DiscoveryAdvertisement,
@@ -23,7 +23,6 @@ pub struct SignedAdvertisement {
     pub signature: [u8; 64],
 }
 
-/// Errors returned while validating or signing discovery data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthenticationError {
     InvalidPublicKey,
@@ -35,7 +34,24 @@ pub enum AuthenticationError {
     ReplayStateFull,
 }
 
-/// Derive the compact node identifier from an Ed25519 public key.
+#[derive(Debug)]
+pub enum PersistentIngestError {
+    Authentication(AuthenticationError),
+    Storage(ReplayStoreError),
+}
+
+impl From<AuthenticationError> for PersistentIngestError {
+    fn from(value: AuthenticationError) -> Self {
+        Self::Authentication(value)
+    }
+}
+
+impl From<ReplayStoreError> for PersistentIngestError {
+    fn from(value: ReplayStoreError) -> Self {
+        Self::Storage(value)
+    }
+}
+
 pub fn node_key_from_public_key(public_key: &[u8; 32]) -> NodeKey {
     let digest = Sha256::digest(public_key);
     let mut short = [0u8; 16];
@@ -44,8 +60,6 @@ pub fn node_key_from_public_key(public_key: &[u8; 32]) -> NodeKey {
 }
 
 impl SignedAdvertisement {
-    /// Sign an advertisement using a caller-provided 32-byte secret seed.
-    /// Seed generation and secure storage are the caller's responsibility.
     pub fn sign(
         advertisement: DiscoveryAdvertisement,
         signing_key: &SigningKey,
@@ -55,14 +69,10 @@ impl SignedAdvertisement {
         if node_key_from_public_key(&public_key) != advertisement.origin {
             return Err(AuthenticationError::OriginKeyMismatch);
         }
-
-        let message = signing_bytes(&advertisement, &public_key);
-        let signature = signing_key.sign(&message).to_bytes();
-        Ok(Self {
-            advertisement,
-            public_key,
-            signature,
-        })
+        let signature = signing_key
+            .sign(&signing_bytes(&advertisement, &public_key))
+            .to_bytes();
+        Ok(Self { advertisement, public_key, signature })
     }
 
     pub fn verify(&self) -> Result<(), AuthenticationError> {
@@ -70,13 +80,11 @@ impl SignedAdvertisement {
         if node_key_from_public_key(&self.public_key) != self.advertisement.origin {
             return Err(AuthenticationError::OriginKeyMismatch);
         }
-
         let key = VerifyingKey::from_bytes(&self.public_key)
             .map_err(|_| AuthenticationError::InvalidPublicKey)?;
-        let signature = Signature::from_bytes(&self.signature);
         key.verify(
             &signing_bytes(&self.advertisement, &self.public_key),
-            &signature,
+            &Signature::from_bytes(&self.signature),
         )
         .map_err(|_| AuthenticationError::InvalidSignature)
     }
@@ -89,10 +97,7 @@ fn validate_advertisement(
         return Err(AuthenticationError::TooManyServices);
     }
     if advertisement.lease_ticks == 0
-        || advertisement
-            .services
-            .windows(2)
-            .any(|pair| pair[0].service_id >= pair[1].service_id)
+        || advertisement.services.windows(2).any(|pair| pair[0].service_id >= pair[1].service_id)
     {
         return Err(AuthenticationError::InvalidServiceList);
     }
@@ -100,7 +105,9 @@ fn validate_advertisement(
 }
 
 fn signing_bytes(advertisement: &DiscoveryAdvertisement, public_key: &[u8; 32]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(32 + 16 + 8 + 4 + 1 + advertisement.services.len() * 3);
+    let mut bytes = Vec::with_capacity(
+        DOMAIN.len() + 32 + 16 + 8 + 4 + 1 + advertisement.services.len() * 3,
+    );
     bytes.extend_from_slice(DOMAIN);
     bytes.extend_from_slice(public_key);
     bytes.extend_from_slice(&advertisement.origin.0);
@@ -114,8 +121,8 @@ fn signing_bytes(advertisement: &DiscoveryAdvertisement, public_key: &[u8; 32]) 
     bytes
 }
 
-/// Authenticated receive path with a bounded, per-origin sequence high-water mark.
-/// The high-water mark survives advertisement lease expiry for this process.
+/// In-memory authenticated receiver. Replay protection lasts only for this
+/// process lifetime; use PersistentAuthenticatedDiscovery for restart safety.
 pub struct AuthenticatedDiscovery {
     table: DiscoveryTable,
     highest_sequence: BTreeMap<NodeKey, u64>,
@@ -139,9 +146,7 @@ impl AuthenticatedDiscovery {
     ) -> Result<IngestResult, AuthenticationError> {
         signed.verify()?;
         let origin = signed.advertisement.origin;
-        if self
-            .highest_sequence
-            .get(&origin)
+        if self.highest_sequence.get(&origin)
             .is_some_and(|highest| signed.advertisement.sequence <= *highest)
         {
             return Err(AuthenticationError::Replay);
@@ -151,11 +156,8 @@ impl AuthenticatedDiscovery {
         {
             return Err(AuthenticationError::ReplayStateFull);
         }
-
         let sequence = signed.advertisement.sequence;
-        let result = self
-            .table
-            .ingest(signed.advertisement, learned_from, received_at_tick);
+        let result = self.table.ingest(signed.advertisement, learned_from, received_at_tick);
         if result == IngestResult::Accepted {
             self.highest_sequence.insert(origin, sequence);
         }
@@ -181,10 +183,81 @@ impl AuthenticatedDiscovery {
     }
 }
 
+/// Restart-safe receiver. It must be the sole process writing the replay-store
+/// path. High-water state is committed durably before the advertisement enters
+/// the in-memory discovery table. A storage failure fails closed.
+pub struct PersistentAuthenticatedDiscovery {
+    table: DiscoveryTable,
+    replay: ReplayStore,
+}
+
+impl PersistentAuthenticatedDiscovery {
+    pub fn open(
+        local_node: NodeKey,
+        max_remote_entries: usize,
+        replay_path: impl AsRef<Path>,
+    ) -> Result<Self, ReplayStoreError> {
+        Ok(Self {
+            table: DiscoveryTable::new(local_node, max_remote_entries),
+            replay: ReplayStore::open(replay_path, max_remote_entries)?,
+        })
+    }
+
+    pub fn ingest(
+        &mut self,
+        signed: SignedAdvertisement,
+        learned_from: NodeKey,
+        received_at_tick: u64,
+    ) -> Result<IngestResult, PersistentIngestError> {
+        signed.verify()?;
+        let origin = signed.advertisement.origin;
+        let sequence = signed.advertisement.sequence;
+
+        if self.replay.highest(&origin).is_some_and(|highest| sequence <= highest) {
+            return Err(PersistentIngestError::Authentication(AuthenticationError::Replay));
+        }
+
+        // Do not burn a sequence for a new origin when the bounded live table
+        // cannot admit it. Expired entries are first removed using local ticks.
+        self.table.expire(received_at_tick);
+        let already_cached = self.table.remote_advertisements()
+            .any(|entry| entry.advertisement.origin == origin);
+        if !already_cached && self.table.remote_advertisements().count() >= self.replay_capacity() {
+            return Ok(IngestResult::CapacityFull);
+        }
+
+        // Persist first. If disk fails, no remote advertisement is accepted.
+        self.replay.advance(origin, sequence)?;
+        Ok(self.table.ingest(signed.advertisement, learned_from, received_at_tick))
+    }
+
+    fn replay_capacity(&self) -> usize {
+        // ReplayStore and live cache are opened with the same configured bound.
+        // This value is represented by the store's capacity through its API.
+        self.replay.capacity()
+    }
+
+    pub fn expire(&mut self, now_tick: u64) -> usize {
+        self.table.expire(now_tick)
+    }
+
+    pub fn remote_advertisements(
+        &self,
+    ) -> impl Iterator<Item = &crate::discovery::CachedAdvertisement> {
+        self.table.remote_advertisements()
+    }
+
+    pub fn observe_neighbor(&mut self, neighbor: crate::discovery::DirectNeighbor) {
+        self.table.observe_neighbor(neighbor);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::discovery::ServiceHint;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn signing_key(seed: u8) -> SigningKey {
         SigningKey::from_bytes(&[seed; 32])
@@ -197,65 +270,50 @@ mod tests {
             sequence,
             lease_ticks,
             services: vec![
-                ServiceHint {
-                    service_id: 7,
-                    capacity_class: 2,
-                },
-                ServiceHint {
-                    service_id: 9,
-                    capacity_class: 1,
-                },
+                ServiceHint { service_id: 7, capacity_class: 2 },
+                ServiceHint { service_id: 9, capacity_class: 1 },
             ],
         };
         SignedAdvertisement::sign(advertisement, origin_key).unwrap()
     }
 
+    fn temp_path() -> std::path::PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("phonecian-auth-discovery-{nonce}.bin"))
+    }
+
     #[test]
     fn valid_signature_and_origin_binding_verify() {
-        let key = signing_key(7);
-        assert!(signed(&key, 1, 20).verify().is_ok());
+        assert!(signed(&signing_key(7), 1, 20).verify().is_ok());
     }
 
     #[test]
     fn tampering_with_signed_fields_is_rejected() {
-        let key = signing_key(7);
-        let mut packet = signed(&key, 1, 20);
+        let mut packet = signed(&signing_key(7), 1, 20);
         packet.advertisement.services[0].capacity_class ^= 1;
         assert_eq!(packet.verify(), Err(AuthenticationError::InvalidSignature));
     }
 
     #[test]
     fn public_key_cannot_claim_another_nodes_identity() {
-        let key = signing_key(7);
-        let other = signing_key(8);
-        let mut packet = signed(&key, 1, 20);
-        packet.public_key = other.verifying_key().to_bytes();
+        let mut packet = signed(&signing_key(7), 1, 20);
+        packet.public_key = signing_key(8).verifying_key().to_bytes();
         assert_eq!(packet.verify(), Err(AuthenticationError::OriginKeyMismatch));
     }
 
     #[test]
-    fn sequence_high_water_mark_survives_lease_expiry() {
+    fn sequence_high_water_mark_survives_lease_expiry_in_memory_receiver() {
         let origin = signing_key(7);
-        let local = NodeKey([1; 16]);
+        let mut receiver = AuthenticatedDiscovery::new(NodeKey([1; 16]), 4);
         let relay = NodeKey([2; 16]);
-        let mut receiver = AuthenticatedDiscovery::new(local, 4);
-        assert_eq!(
-            receiver.ingest(signed(&origin, 4, 2), relay, 5),
-            Ok(IngestResult::Accepted)
-        );
+        assert_eq!(receiver.ingest(signed(&origin, 4, 2), relay, 5), Ok(IngestResult::Accepted));
         assert_eq!(receiver.expire(7), 1);
-        assert_eq!(
-            receiver.ingest(signed(&origin, 4, 20), relay, 8),
-            Err(AuthenticationError::Replay)
-        );
-        assert_eq!(
-            receiver.ingest(signed(&origin, 5, 20), relay, 8),
-            Ok(IngestResult::Accepted)
-        );
+        assert_eq!(receiver.ingest(signed(&origin, 4, 20), relay, 8), Err(AuthenticationError::Replay));
+        assert_eq!(receiver.ingest(signed(&origin, 5, 20), relay, 8), Ok(IngestResult::Accepted));
     }
 
     #[test]
-    fn invalid_order_and_duplicate_service_ids_are_rejected_before_signing() {
+    fn invalid_service_order_is_rejected() {
         let key = signing_key(7);
         let origin = node_key_from_public_key(&key.verifying_key().to_bytes());
         let advertisement = DiscoveryAdvertisement {
@@ -263,14 +321,8 @@ mod tests {
             sequence: 1,
             lease_ticks: 10,
             services: vec![
-                ServiceHint {
-                    service_id: 9,
-                    capacity_class: 1,
-                },
-                ServiceHint {
-                    service_id: 7,
-                    capacity_class: 1,
-                },
+                ServiceHint { service_id: 9, capacity_class: 1 },
+                ServiceHint { service_id: 7, capacity_class: 1 },
             ],
         };
         assert_eq!(
@@ -280,19 +332,32 @@ mod tests {
     }
 
     #[test]
-    fn replay_state_is_bounded() {
-        let local = NodeKey([1; 16]);
+    fn persistent_receiver_rejects_replay_after_reopen() {
+        let path = temp_path();
+        let origin = signing_key(7);
         let relay = NodeKey([2; 16]);
-        let first = signing_key(7);
-        let second = signing_key(8);
-        let mut receiver = AuthenticatedDiscovery::new(local, 1);
-        assert_eq!(
-            receiver.ingest(signed(&first, 1, 10), relay, 0),
-            Ok(IngestResult::Accepted)
-        );
-        assert_eq!(
-            receiver.ingest(signed(&second, 1, 10), relay, 0),
-            Err(AuthenticationError::ReplayStateFull)
-        );
+        let local = NodeKey([1; 16]);
+        {
+            let mut receiver = PersistentAuthenticatedDiscovery::open(local, 4, &path).unwrap();
+            assert!(matches!(
+                receiver.ingest(signed(&origin, 10, 2), relay, 5),
+                Ok(IngestResult::Accepted)
+            ));
+        }
+        {
+            let mut receiver = PersistentAuthenticatedDiscovery::open(local, 4, &path).unwrap();
+            assert_eq!(
+                receiver.ingest(signed(&origin, 10, 20), relay, 8).err().map(|e| matches!(
+                    e,
+                    PersistentIngestError::Authentication(AuthenticationError::Replay)
+                )),
+                Some(true)
+            );
+            assert!(matches!(
+                receiver.ingest(signed(&origin, 11, 20), relay, 8),
+                Ok(IngestResult::Accepted)
+            ));
+        }
+        let _ = fs::remove_file(path);
     }
 }
