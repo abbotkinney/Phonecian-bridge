@@ -29,6 +29,12 @@ pub enum EvidenceKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NeighborAdvertisement { pub peer: NodeId, pub role: NodeRole }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceAdvertisement { pub provider: NodeId, pub service: &'static str, pub role: NodeRole }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
     pub node: NodeId,
     pub action: &'static str,
