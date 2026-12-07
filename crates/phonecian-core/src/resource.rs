@@ -1,10 +1,20 @@
 //! Resource budget model. The 16-bit wire encoding remains provisional.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EnergyClass { Tiny, Low, Medium, High }
+pub enum EnergyClass {
+    Tiny,
+    Low,
+    Medium,
+    High,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PriorityClass { Normal, Background, AntiStarvationRequest, Reserved }
+pub enum PriorityClass {
+    Normal,
+    Background,
+    AntiStarvationRequest,
+    Reserved,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResourceBudget {
@@ -27,12 +37,18 @@ impl ResourceBudget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn byte_budget_is_enforced() {
-        let b = ResourceBudget { max_bytes: 64, max_cpu_ms: 10,
-            max_storage_seconds: 30, energy: EnergyClass::Low,
-            priority: PriorityClass::Normal, requires_relay: false,
-            store_forward: true };
+        let b = ResourceBudget {
+            max_bytes: 64,
+            max_cpu_ms: 10,
+            max_storage_seconds: 30,
+            energy: EnergyClass::Low,
+            priority: PriorityClass::Normal,
+            requires_relay: false,
+            store_forward: true,
+        };
         assert!(b.fits_bytes(64));
         assert!(!b.fits_bytes(65));
     }
