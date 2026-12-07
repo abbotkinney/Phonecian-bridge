@@ -376,21 +376,40 @@ impl Network {
         Ok(out)
     }
 
-    fn discover_route_avoiding(&self, from: NodeId, to: NodeId, forbidden: &BTreeSet<NodeId>) -> Result<Vec<NodeId>, SimError> {
-        if !self.nodes.contains_key(&from) { return Err(SimError::UnknownNode(from)); }
-        if !self.nodes.contains_key(&to) { return Err(SimError::UnknownNode(to)); }
-        if from == to { return Ok(vec![from]); }
+    fn discover_route_avoiding(
+        &self,
+        from: NodeId,
+        to: NodeId,
+        forbidden: &BTreeSet<NodeId>,
+    ) -> Result<Vec<NodeId>, SimError> {
+        if !self.nodes.contains_key(&from) {
+            return Err(SimError::UnknownNode(from));
+        }
+        if !self.nodes.contains_key(&to) {
+            return Err(SimError::UnknownNode(to));
+        }
+        if from == to {
+            return Ok(vec![from]);
+        }
         let mut queue = VecDeque::from([from]);
         let mut parent: BTreeMap<NodeId, Option<NodeId>> = BTreeMap::new();
         parent.insert(from, None);
         while let Some(current) = queue.pop_front() {
             for candidate in self.nodes.keys().copied() {
-                if parent.contains_key(&candidate) || (forbidden.contains(&candidate) && candidate != to) || !self.link_available(current, candidate) { continue; }
+                if parent.contains_key(&candidate)
+                    || (forbidden.contains(&candidate) && candidate != to)
+                    || !self.link_available(current, candidate)
+                {
+                    continue;
+                }
                 parent.insert(candidate, Some(current));
                 if candidate == to {
                     let mut path = vec![to];
                     let mut cursor = to;
-                    while let Some(Some(previous)) = parent.get(&cursor) { path.push(*previous); cursor = *previous; }
+                    while let Some(Some(previous)) = parent.get(&cursor) {
+                        path.push(*previous);
+                        cursor = *previous;
+                    }
                     path.reverse();
                     return Ok(path);
                 }
