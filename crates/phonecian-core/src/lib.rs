@@ -5,6 +5,9 @@
 
 pub mod authenticated_discovery;
 pub mod discovery;
+pub mod durable_discovery;
 pub mod evidence;
+pub mod peer_exchange;
+pub mod replay_store;
 pub mod resource;
 pub mod time;
