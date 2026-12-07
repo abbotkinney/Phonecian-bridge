@@ -337,24 +337,41 @@ impl Network {
 
     /// Return directly connected peers, independent of reachable services.
     pub fn discover_neighbors(&self, from: NodeId) -> Result<Vec<NeighborAdvertisement>, SimError> {
-        if !self.nodes.contains_key(&from) { return Err(SimError::UnknownNode(from)); }
-        Ok(self.nodes.values().filter(|peer| peer.id != from && self.link_available(from, peer.id))
-            .map(|peer| NeighborAdvertisement { peer: peer.id, role: peer.role }).collect())
+        if !self.nodes.contains_key(&from) {
+            return Err(SimError::UnknownNode(from));
+        }
+        Ok(self
+            .nodes
+            .values()
+            .filter(|peer| peer.id != from && self.link_available(from, peer.id))
+            .map(|peer| NeighborAdvertisement {
+                peer: peer.id,
+                role: peer.role,
+            })
+            .collect())
     }
 
     /// Discover role-derived services only on nodes currently reachable by a path.
     pub fn discover_services(&self, from: NodeId) -> Result<Vec<ServiceAdvertisement>, SimError> {
-        if !self.nodes.contains_key(&from) { return Err(SimError::UnknownNode(from)); }
+        if !self.nodes.contains_key(&from) {
+            return Err(SimError::UnknownNode(from));
+        }
         let mut out = Vec::new();
         for node in self.nodes.values() {
-            if node.id == from || self.discover_route(from, node.id).is_err() { continue; }
+            if node.id == from || self.discover_route(from, node.id).is_err() {
+                continue;
+            }
             let service = match node.role {
                 NodeRole::Endpoint => "endpoint-messaging",
                 NodeRole::Archive => "durable-archive",
                 NodeRole::AnalogGateway => "analog-translation",
                 NodeRole::ConstrainedRelay => "bounded-store-forward",
             };
-            out.push(ServiceAdvertisement { provider: node.id, service, role: node.role });
+            out.push(ServiceAdvertisement {
+                provider: node.id,
+                service,
+                role: node.role,
+            });
         }
         Ok(out)
     }
