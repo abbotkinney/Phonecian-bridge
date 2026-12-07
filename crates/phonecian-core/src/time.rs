@@ -10,7 +10,12 @@ pub struct MonotonicTick {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeSource { NetworkEstimate, Gps, RadioReference, Other }
+pub enum TimeSource {
+    NetworkEstimate,
+    Gps,
+    RadioReference,
+    Other,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EstimatedTime {
