@@ -156,14 +156,41 @@ pub enum SimError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SimEvent {
-    Enqueued { node: NodeId, message: u64 },
-    Forwarded { from: NodeId, to: NodeId, message: u64 },
-    Delivered { node: NodeId, message: u64 },
-    Archived { node: NodeId, message: u64 },
-    WaitingForLink { node: NodeId, next: NodeId, message: u64 },
-    Expired { node: NodeId, message: u64 },
-    ArchiveFull { node: NodeId, message: u64 },
-    Rejected { node: NodeId, message: u64, reason: SimError },
+    Enqueued {
+        node: NodeId,
+        message: u64,
+    },
+    Forwarded {
+        from: NodeId,
+        to: NodeId,
+        message: u64,
+    },
+    Delivered {
+        node: NodeId,
+        message: u64,
+    },
+    Archived {
+        node: NodeId,
+        message: u64,
+    },
+    WaitingForLink {
+        node: NodeId,
+        next: NodeId,
+        message: u64,
+    },
+    Expired {
+        node: NodeId,
+        message: u64,
+    },
+    ArchiveFull {
+        node: NodeId,
+        message: u64,
+    },
+    Rejected {
+        node: NodeId,
+        message: u64,
+        reason: SimError,
+    },
 }
 
 #[derive(Debug)]
@@ -180,7 +207,10 @@ impl Network {
         let mut nodes = BTreeMap::new();
         nodes.insert(NodeId::A, Node::new(NodeId::A, NodeRole::Endpoint, 256, 0));
         nodes.insert(NodeId::B, Node::new(NodeId::B, NodeRole::Endpoint, 256, 0));
-        nodes.insert(NodeId::C, Node::new(NodeId::C, NodeRole::Archive, 256, 1024));
+        nodes.insert(
+            NodeId::C,
+            Node::new(NodeId::C, NodeRole::Archive, 256, 1024),
+        );
         nodes.insert(
             NodeId::GatewayG,
             Node::new(NodeId::GatewayG, NodeRole::AnalogGateway, 128, 0),
@@ -241,9 +271,15 @@ impl Network {
         validate_route(&envelope)?;
         let origin = envelope.origin;
         let id = envelope.id;
-        let node = self.nodes.get_mut(&origin).ok_or(SimError::UnknownNode(origin))?;
+        let node = self
+            .nodes
+            .get_mut(&origin)
+            .ok_or(SimError::UnknownNode(origin))?;
         node.enqueue(envelope)?;
-        self.events.push(SimEvent::Enqueued { node: origin, message: id });
+        self.events.push(SimEvent::Enqueued {
+            node: origin,
+            message: id,
+        });
         Ok(())
     }
 
@@ -262,26 +298,52 @@ impl Network {
                 };
 
                 if self.tick > envelope.expires_at {
-                    self.events.push(SimEvent::Expired { node: id, message: envelope.id });
+                    self.events.push(SimEvent::Expired {
+                        node: id,
+                        message: envelope.id,
+                    });
                     continue;
                 }
 
                 if id == envelope.destination {
-                    let is_archive = self.nodes.get(&id).is_some_and(|n| n.role == NodeRole::Archive);
+                    let is_archive = self
+                        .nodes
+                        .get(&id)
+                        .is_some_and(|n| n.role == NodeRole::Archive);
                     if is_archive {
-                        match self.nodes.get_mut(&id).expect("known node").archive(envelope.clone()) {
+                        match self
+                            .nodes
+                            .get_mut(&id)
+                            .expect("known node")
+                            .archive(envelope.clone())
+                        {
                             Ok(()) => {
-                                self.events.push(SimEvent::Archived { node: id, message: envelope.id });
-                                self.events.push(SimEvent::Delivered { node: id, message: envelope.id });
+                                self.events.push(SimEvent::Archived {
+                                    node: id,
+                                    message: envelope.id,
+                                });
+                                self.events.push(SimEvent::Delivered {
+                                    node: id,
+                                    message: envelope.id,
+                                });
                                 self.delivered.insert(envelope.id, envelope);
                             }
                             Err(returned) => {
-                                self.events.push(SimEvent::ArchiveFull { node: id, message: returned.id });
-                                self.nodes.get_mut(&id).expect("known node").push_front(returned);
+                                self.events.push(SimEvent::ArchiveFull {
+                                    node: id,
+                                    message: returned.id,
+                                });
+                                self.nodes
+                                    .get_mut(&id)
+                                    .expect("known node")
+                                    .push_front(returned);
                             }
                         }
                     } else {
-                        self.events.push(SimEvent::Delivered { node: id, message: envelope.id });
+                        self.events.push(SimEvent::Delivered {
+                            node: id,
+                            message: envelope.id,
+                        });
                         self.delivered.insert(envelope.id, envelope);
                     }
                     continue;
@@ -298,23 +360,50 @@ impl Network {
                 };
 
                 if !self.link_available(id, next) {
-                    self.events.push(SimEvent::WaitingForLink { node: id, next, message: envelope.id });
-                    self.nodes.get_mut(&id).expect("known node").push_front(envelope);
+                    self.events.push(SimEvent::WaitingForLink {
+                        node: id,
+                        next,
+                        message: envelope.id,
+                    });
+                    self.nodes
+                        .get_mut(&id)
+                        .expect("known node")
+                        .push_front(envelope);
                     continue;
                 }
 
                 envelope.provenance.push(Provenance {
                     node: id,
                     action: "forwarded",
-                    source_class: if id == NodeId::GatewayG { "gateway-mediated" } else { "digital-node" },
+                    source_class: if id == NodeId::GatewayG {
+                        "gateway-mediated"
+                    } else {
+                        "digital-node"
+                    },
                 });
                 envelope.route_index = next_index;
 
-                match self.nodes.get_mut(&next).expect("route node exists").enqueue(envelope.clone()) {
-                    Ok(()) => self.events.push(SimEvent::Forwarded { from: id, to: next, message: envelope.id }),
+                match self
+                    .nodes
+                    .get_mut(&next)
+                    .expect("route node exists")
+                    .enqueue(envelope.clone())
+                {
+                    Ok(()) => self.events.push(SimEvent::Forwarded {
+                        from: id,
+                        to: next,
+                        message: envelope.id,
+                    }),
                     Err(reason) => {
-                        self.events.push(SimEvent::Rejected { node: next, message: envelope.id, reason });
-                        self.nodes.get_mut(&id).expect("known node").push_front(envelope);
+                        self.events.push(SimEvent::Rejected {
+                            node: next,
+                            message: envelope.id,
+                            reason,
+                        });
+                        self.nodes
+                            .get_mut(&id)
+                            .expect("known node")
+                            .push_front(envelope);
                     }
                 }
             }
@@ -329,7 +418,10 @@ impl Network {
 
     pub fn queue_totals(&self) -> (usize, usize) {
         self.nodes.values().fold((0, 0), |(messages, bytes), node| {
-            (messages + node.queued_messages(), bytes + node.queued_bytes())
+            (
+                messages + node.queued_messages(),
+                bytes + node.queued_bytes(),
+            )
         })
     }
 
@@ -368,7 +460,11 @@ impl Network {
 }
 
 fn ordered_link(a: NodeId, b: NodeId) -> (NodeId, NodeId) {
-    if a <= b { (a, b) } else { (b, a) }
+    if a <= b {
+        (a, b)
+    } else {
+        (b, a)
+    }
 }
 
 fn validate_route(envelope: &Envelope) -> Result<(), SimError> {
@@ -394,18 +490,35 @@ pub struct SharedState {
 }
 
 impl SharedState {
-    pub fn write(&mut self, key: impl Into<String>, value: Vec<u8>, logical_time: u64, origin: NodeId) {
+    pub fn write(
+        &mut self,
+        key: impl Into<String>,
+        value: Vec<u8>,
+        logical_time: u64,
+        origin: NodeId,
+    ) {
         let key = key.into();
-        let incoming = VersionedValue { value, logical_time, origin };
+        let incoming = VersionedValue {
+            value,
+            logical_time,
+            origin,
+        };
         match self.entries.get(&key) {
             Some(current) if version_order(current) >= version_order(&incoming) => {}
-            _ => { self.entries.insert(key, incoming); }
+            _ => {
+                self.entries.insert(key, incoming);
+            }
         }
     }
 
     pub fn merge(&mut self, other: &Self) {
         for (key, value) in &other.entries {
-            self.write(key.clone(), value.value.clone(), value.logical_time, value.origin);
+            self.write(
+                key.clone(),
+                value.value.clone(),
+                value.logical_time,
+                value.origin,
+            );
         }
     }
 
@@ -440,7 +553,13 @@ mod tests {
     #[test]
     fn message_waits_at_relay_during_partition_then_arrives() {
         let mut net = Network::test_topology();
-        net.inject(message(1, vec![NodeId::A, NodeId::RelayR, NodeId::B], b"hello", 20)).unwrap();
+        net.inject(message(
+            1,
+            vec![NodeId::A, NodeId::RelayR, NodeId::B],
+            b"hello",
+            20,
+        ))
+        .unwrap();
         net.run_ticks(3);
         assert!(!net.is_delivered(1));
         assert_eq!(net.node(NodeId::RelayR).unwrap().queued_messages(), 1);
@@ -456,20 +575,28 @@ mod tests {
         let mut net = Network::test_topology();
         let mut too_large = message(2, vec![NodeId::A, NodeId::RelayR], &[0; 65], 20);
         too_large.max_bytes = 64;
-        assert!(matches!(net.inject(too_large), Err(SimError::MessageBudgetExceeded { .. })));
+        assert!(matches!(
+            net.inject(too_large),
+            Err(SimError::MessageBudgetExceeded { .. })
+        ));
 
         for id in 3..7 {
-            net.inject(message(id, vec![NodeId::A, NodeId::RelayR], &[0; 64], 20)).unwrap();
+            net.inject(message(id, vec![NodeId::A, NodeId::RelayR], &[0; 64], 20))
+                .unwrap();
         }
         let second = message(7, vec![NodeId::A, NodeId::RelayR], b"x", 20);
         assert_eq!(net.inject(second), Err(SimError::QueueFull(NodeId::A)));
-        assert!(net.node(NodeId::A).unwrap().queued_bytes() <= net.node(NodeId::A).unwrap().queue_limit_bytes);
+        assert!(
+            net.node(NodeId::A).unwrap().queued_bytes()
+                <= net.node(NodeId::A).unwrap().queue_limit_bytes
+        );
     }
 
     #[test]
     fn duplicate_message_id_is_rejected_at_a_node() {
         let mut net = Network::test_topology();
-        net.inject(message(5, vec![NodeId::A, NodeId::RelayR], b"one", 20)).unwrap();
+        net.inject(message(5, vec![NodeId::A, NodeId::RelayR], b"one", 20))
+            .unwrap();
         assert_eq!(
             net.inject(message(5, vec![NodeId::A, NodeId::RelayR], b"two", 20)),
             Err(SimError::Duplicate(5))
@@ -479,16 +606,26 @@ mod tests {
     #[test]
     fn expired_message_is_not_forwarded() {
         let mut net = Network::test_topology();
-        net.inject(message(6, vec![NodeId::A, NodeId::RelayR, NodeId::B], b"old", 0)).unwrap();
+        net.inject(message(
+            6,
+            vec![NodeId::A, NodeId::RelayR, NodeId::B],
+            b"old",
+            0,
+        ))
+        .unwrap();
         net.step();
         assert!(!net.is_delivered(6));
-        assert!(net.events.iter().any(|e| matches!(e, SimEvent::Expired { message: 6, .. })));
+        assert!(net
+            .events
+            .iter()
+            .any(|e| matches!(e, SimEvent::Expired { message: 6, .. })));
     }
 
     #[test]
     fn analog_observation_preserves_gateway_provenance() {
         let mut net = Network::test_topology();
-        net.inject_analog_observation(7, "legacy-radio-sensor", b"temp=23.4", 10).unwrap();
+        net.inject_analog_observation(7, "legacy-radio-sensor", b"temp=23.4", 10)
+            .unwrap();
         net.run_ticks(3);
         let delivered = net.delivered_message(7).unwrap();
         assert_eq!(delivered.origin, NodeId::GatewayG);
@@ -502,13 +639,17 @@ mod tests {
         let mut net = Network::test_topology();
         let payload = vec![1; 64];
         net.set_archive_limit(NodeId::C, 32).unwrap();
-        net.inject(message(8, vec![NodeId::A, NodeId::C], &payload, 20)).unwrap();
+        net.inject(message(8, vec![NodeId::A, NodeId::C], &payload, 20))
+            .unwrap();
         net.set_link(NodeId::A, NodeId::C, true);
         net.run_ticks(3);
         assert!(!net.is_delivered(8));
         assert_eq!(net.node(NodeId::C).unwrap().archived_bytes(), 0);
         assert_eq!(net.node(NodeId::C).unwrap().queued_messages(), 1);
-        assert!(net.events.iter().any(|e| matches!(e, SimEvent::ArchiveFull { message: 8, .. })));
+        assert!(net
+            .events
+            .iter()
+            .any(|e| matches!(e, SimEvent::ArchiveFull { message: 8, .. })));
     }
 
     #[test]

@@ -23,13 +23,20 @@ fn main() {
     network.inject(message).expect("initial message should fit");
     network.run_ticks(3);
 
-    println!("tick {}: message is waiting at constrained relay", network.tick);
+    println!(
+        "tick {}: message is waiting at constrained relay",
+        network.tick
+    );
     println!("queued messages/bytes: {:?}", network.queue_totals());
 
     network.set_link(NodeId::RelayR, NodeId::B, true);
     network.run_ticks(3);
 
-    println!("tick {}: delivered = {}", network.tick, network.is_delivered(1001));
+    println!(
+        "tick {}: delivered = {}",
+        network.tick,
+        network.is_delivered(1001)
+    );
     if let Some(received) = network.delivered_message(1001) {
         println!("payload: {}", String::from_utf8_lossy(&received.payload));
         println!("provenance hops: {}", received.provenance.len());
