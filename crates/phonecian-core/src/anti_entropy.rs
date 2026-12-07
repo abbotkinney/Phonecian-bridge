@@ -75,11 +75,7 @@ pub fn compare_inventories(
         .map(|entry| (entry.origin, entry.highest_sequence))
         .collect();
 
-    let mut origins: Vec<NodeKey> = local_map
-        .keys()
-        .chain(remote_map.keys())
-        .copied()
-        .collect();
+    let mut origins: Vec<NodeKey> = local_map.keys().chain(remote_map.keys()).copied().collect();
     origins.sort_unstable();
     origins.dedup();
 
@@ -146,10 +142,22 @@ mod tests {
         assert_eq!(
             compare_inventories(&local, &remote, 8).unwrap(),
             vec![
-                InventoryAction::Offer { origin: NodeKey([1; 16]), sequence: 8 },
-                InventoryAction::Request { origin: NodeKey([2; 16]), sequence: 9 },
-                InventoryAction::Offer { origin: NodeKey([3; 16]), sequence: 5 },
-                InventoryAction::Request { origin: NodeKey([4; 16]), sequence: 2 },
+                InventoryAction::Offer {
+                    origin: NodeKey([1; 16]),
+                    sequence: 8
+                },
+                InventoryAction::Request {
+                    origin: NodeKey([2; 16]),
+                    sequence: 9
+                },
+                InventoryAction::Offer {
+                    origin: NodeKey([3; 16]),
+                    sequence: 5
+                },
+                InventoryAction::Request {
+                    origin: NodeKey([4; 16]),
+                    sequence: 2
+                },
             ]
         );
     }
@@ -159,7 +167,10 @@ mod tests {
         let entries = [entry(1, 7)];
         assert_eq!(
             compare_inventories(&entries, &entries, 1).unwrap(),
-            vec![InventoryAction::Equal { origin: NodeKey([1; 16]), sequence: 7 }]
+            vec![InventoryAction::Equal {
+                origin: NodeKey([1; 16]),
+                sequence: 7
+            }]
         );
     }
 
