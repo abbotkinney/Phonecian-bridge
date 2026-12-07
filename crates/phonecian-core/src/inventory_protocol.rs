@@ -7,8 +7,8 @@
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 
-use crate::authenticated_discovery::node_key_from_public_key;
 use crate::anti_entropy::{InventoryEntry, InventoryError};
+use crate::authenticated_discovery::node_key_from_public_key;
 use crate::discovery::NodeKey;
 
 const MAGIC: &[u8; 4] = b"PHNI";
@@ -131,11 +131,15 @@ impl SignedInventoryPage {
             return Err(InventoryPageError::MalformedPacket);
         }
         let page_index = u32::from_le_bytes(
-            bytes[5..9].try_into().map_err(|_| InventoryPageError::MalformedPacket)?,
+            bytes[5..9]
+                .try_into()
+                .map_err(|_| InventoryPageError::MalformedPacket)?,
         );
         let has_more = bytes[9] == 1;
         let count = usize::from(u16::from_le_bytes(
-            bytes[10..12].try_into().map_err(|_| InventoryPageError::MalformedPacket)?,
+            bytes[10..12]
+                .try_into()
+                .map_err(|_| InventoryPageError::MalformedPacket)?,
         ));
         if count > MAX_PAGE_ENTRIES || bytes.len() != FIXED_LEN + count * ENTRY_LEN {
             return Err(InventoryPageError::MalformedPacket);
@@ -176,9 +180,8 @@ impl SignedInventoryPage {
     }
 
     fn signing_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(
-            DOMAIN.len() + 32 + 16 + 4 + 1 + 2 + self.entries.len() * ENTRY_LEN,
-        );
+        let mut bytes =
+            Vec::with_capacity(DOMAIN.len() + 32 + 16 + 4 + 1 + 2 + self.entries.len() * ENTRY_LEN);
         bytes.extend_from_slice(DOMAIN);
         bytes.extend_from_slice(&self.public_key);
         bytes.extend_from_slice(&self.sender.0);
@@ -224,14 +227,9 @@ mod tests {
     fn signed_page_round_trips() {
         let signer = key(4);
         let sender = node_key_from_public_key(&signer.verifying_key().to_bytes());
-        let page = SignedInventoryPage::sign(
-            sender,
-            2,
-            true,
-            vec![entry(1, 8), entry(3, 12)],
-            &signer,
-        )
-        .unwrap();
+        let page =
+            SignedInventoryPage::sign(sender, 2, true, vec![entry(1, 8), entry(3, 12)], &signer)
+                .unwrap();
         let bytes = page.encode().unwrap();
         assert_eq!(SignedInventoryPage::decode(&bytes).unwrap(), page);
     }
@@ -240,8 +238,7 @@ mod tests {
     fn tampered_inventory_is_rejected() {
         let signer = key(4);
         let sender = node_key_from_public_key(&signer.verifying_key().to_bytes());
-        let page = SignedInventoryPage::sign(sender, 0, false, vec![entry(1, 8)], &signer)
-            .unwrap();
+        let page = SignedInventoryPage::sign(sender, 0, false, vec![entry(1, 8)], &signer).unwrap();
         let mut bytes = page.encode().unwrap();
         bytes[12 + 16] ^= 1;
         assert_eq!(
@@ -254,8 +251,7 @@ mod tests {
     fn rejects_trailing_bytes_and_invalid_order() {
         let signer = key(4);
         let sender = node_key_from_public_key(&signer.verifying_key().to_bytes());
-        let page = SignedInventoryPage::sign(sender, 0, false, vec![entry(1, 1)], &signer)
-            .unwrap();
+        let page = SignedInventoryPage::sign(sender, 0, false, vec![entry(1, 1)], &signer).unwrap();
         let mut bytes = page.encode().unwrap();
         bytes.push(0);
         assert_eq!(
@@ -286,14 +282,8 @@ mod tests {
     fn page_identity_is_bound_to_signing_key() {
         let signer = key(4);
         assert_eq!(
-            SignedInventoryPage::sign(
-                NodeKey([9; 16]),
-                0,
-                false,
-                vec![entry(1, 1)],
-                &signer,
-            )
-            .err(),
+            SignedInventoryPage::sign(NodeKey([9; 16]), 0, false, vec![entry(1, 1)], &signer,)
+                .err(),
             Some(InventoryPageError::SenderKeyMismatch)
         );
     }
