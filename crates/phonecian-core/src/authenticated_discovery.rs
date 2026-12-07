@@ -10,9 +10,7 @@ use std::collections::BTreeMap;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-use crate::discovery::{
-    DiscoveryAdvertisement, DiscoveryTable, IngestResult, NodeKey,
-};
+use crate::discovery::{DiscoveryAdvertisement, DiscoveryTable, IngestResult, NodeKey};
 
 const DOMAIN: &[u8] = b"PHONECIAN-DISCOVERY-ADVERTISEMENT-V1";
 const MAX_SERVICES: usize = 32;
@@ -91,9 +89,10 @@ fn validate_advertisement(
         return Err(AuthenticationError::TooManyServices);
     }
     if advertisement.lease_ticks == 0
-        || advertisement.services.windows(2).any(|pair| {
-            pair[0].service_id >= pair[1].service_id
-        })
+        || advertisement
+            .services
+            .windows(2)
+            .any(|pair| pair[0].service_id >= pair[1].service_id)
     {
         return Err(AuthenticationError::InvalidServiceList);
     }
@@ -154,7 +153,9 @@ impl AuthenticatedDiscovery {
         }
 
         let sequence = signed.advertisement.sequence;
-        let result = self.table.ingest(signed.advertisement, learned_from, received_at_tick);
+        let result = self
+            .table
+            .ingest(signed.advertisement, learned_from, received_at_tick);
         if result == IngestResult::Accepted {
             self.highest_sequence.insert(origin, sequence);
         }
@@ -171,9 +172,7 @@ impl AuthenticatedDiscovery {
         self.table.remote_advertisements()
     }
 
-    pub fn direct_neighbors(
-        &self,
-    ) -> impl Iterator<Item = &crate::discovery::DirectNeighbor> {
+    pub fn direct_neighbors(&self) -> impl Iterator<Item = &crate::discovery::DirectNeighbor> {
         self.table.direct_neighbors()
     }
 
@@ -198,8 +197,14 @@ mod tests {
             sequence,
             lease_ticks,
             services: vec![
-                ServiceHint { service_id: 7, capacity_class: 2 },
-                ServiceHint { service_id: 9, capacity_class: 1 },
+                ServiceHint {
+                    service_id: 7,
+                    capacity_class: 2,
+                },
+                ServiceHint {
+                    service_id: 9,
+                    capacity_class: 1,
+                },
             ],
         };
         SignedAdvertisement::sign(advertisement, origin_key).unwrap()
@@ -234,10 +239,19 @@ mod tests {
         let local = NodeKey([1; 16]);
         let relay = NodeKey([2; 16]);
         let mut receiver = AuthenticatedDiscovery::new(local, 4);
-        assert_eq!(receiver.ingest(signed(&origin, 4, 2), relay, 5), Ok(IngestResult::Accepted));
+        assert_eq!(
+            receiver.ingest(signed(&origin, 4, 2), relay, 5),
+            Ok(IngestResult::Accepted)
+        );
         assert_eq!(receiver.expire(7), 1);
-        assert_eq!(receiver.ingest(signed(&origin, 4, 20), relay, 8), Err(AuthenticationError::Replay));
-        assert_eq!(receiver.ingest(signed(&origin, 5, 20), relay, 8), Ok(IngestResult::Accepted));
+        assert_eq!(
+            receiver.ingest(signed(&origin, 4, 20), relay, 8),
+            Err(AuthenticationError::Replay)
+        );
+        assert_eq!(
+            receiver.ingest(signed(&origin, 5, 20), relay, 8),
+            Ok(IngestResult::Accepted)
+        );
     }
 
     #[test]
@@ -249,8 +263,14 @@ mod tests {
             sequence: 1,
             lease_ticks: 10,
             services: vec![
-                ServiceHint { service_id: 9, capacity_class: 1 },
-                ServiceHint { service_id: 7, capacity_class: 1 },
+                ServiceHint {
+                    service_id: 9,
+                    capacity_class: 1,
+                },
+                ServiceHint {
+                    service_id: 7,
+                    capacity_class: 1,
+                },
             ],
         };
         assert_eq!(
@@ -266,7 +286,13 @@ mod tests {
         let first = signing_key(7);
         let second = signing_key(8);
         let mut receiver = AuthenticatedDiscovery::new(local, 1);
-        assert_eq!(receiver.ingest(signed(&first, 1, 10), relay, 0), Ok(IngestResult::Accepted));
-        assert_eq!(receiver.ingest(signed(&second, 1, 10), relay, 0), Err(AuthenticationError::ReplayStateFull));
+        assert_eq!(
+            receiver.ingest(signed(&first, 1, 10), relay, 0),
+            Ok(IngestResult::Accepted)
+        );
+        assert_eq!(
+            receiver.ingest(signed(&second, 1, 10), relay, 0),
+            Err(AuthenticationError::ReplayStateFull)
+        );
     }
 }
