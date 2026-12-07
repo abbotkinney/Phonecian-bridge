@@ -3,11 +3,11 @@
 //! Advertisement state is staged on a cloned table. The replay high-water mark
 //! is committed durably before the staged advertisement becomes visible.
 
+use crate::authenticated_discovery::{AuthenticationError, SignedAdvertisement};
 use crate::discovery::{
     CachedAdvertisement, DirectNeighbor, DiscoveryTable, IngestResult, NodeKey,
 };
 use crate::replay_store::{ReplayStore, ReplayStoreError};
-use crate::authenticated_discovery::{AuthenticationError, SignedAdvertisement};
 
 #[derive(Debug)]
 pub enum DurableDiscoveryError {
@@ -21,7 +21,10 @@ impl std::fmt::Display for DurableDiscoveryError {
         match self {
             Self::Authentication(error) => write!(f, "authentication failed: {error:?}"),
             Self::ReplayStore(error) => write!(f, "replay store failed: {error}"),
-            Self::Replay => write!(f, "advertisement sequence is not newer than persisted state"),
+            Self::Replay => write!(
+                f,
+                "advertisement sequence is not newer than persisted state"
+            ),
         }
     }
 }
@@ -116,7 +119,10 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn path() -> std::path::PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("phonecian-durable-discovery-{nonce}.bin"))
     }
 
@@ -128,10 +134,14 @@ mod tests {
                 origin: node_key_from_public_key(&public),
                 sequence,
                 lease_ticks: lease,
-                services: vec![ServiceHint { service_id: 1, capacity_class: 1 }],
+                services: vec![ServiceHint {
+                    service_id: 1,
+                    capacity_class: 1,
+                }],
             },
             &key,
-        ).unwrap()
+        )
+        .unwrap()
     }
 
     #[test]
@@ -141,7 +151,10 @@ mod tests {
         let relay = NodeKey([2; 16]);
         {
             let mut receiver = DurableAuthenticatedDiscovery::open(local, 4, &file).unwrap();
-            assert_eq!(receiver.ingest(signed(7, 8, 2), relay, 10).unwrap(), IngestResult::Accepted);
+            assert_eq!(
+                receiver.ingest(signed(7, 8, 2), relay, 10).unwrap(),
+                IngestResult::Accepted
+            );
         }
         {
             let mut receiver = DurableAuthenticatedDiscovery::open(local, 4, &file).unwrap();
@@ -149,7 +162,10 @@ mod tests {
                 receiver.ingest(signed(7, 8, 30), relay, 20),
                 Err(DurableDiscoveryError::Replay)
             ));
-            assert_eq!(receiver.ingest(signed(7, 9, 30), relay, 20).unwrap(), IngestResult::Accepted);
+            assert_eq!(
+                receiver.ingest(signed(7, 9, 30), relay, 20).unwrap(),
+                IngestResult::Accepted
+            );
         }
         let _ = fs::remove_file(file);
     }
@@ -159,7 +175,8 @@ mod tests {
         let directory = path();
         fs::write(&directory, b"block parent path").unwrap();
         let child = directory.join("state.bin");
-        let mut receiver = DurableAuthenticatedDiscovery::open(NodeKey([1; 16]), 4, &child).unwrap();
+        let mut receiver =
+            DurableAuthenticatedDiscovery::open(NodeKey([1; 16]), 4, &child).unwrap();
         assert!(matches!(
             receiver.ingest(signed(7, 1, 10), NodeKey([2; 16]), 0),
             Err(DurableDiscoveryError::ReplayStore(_))
