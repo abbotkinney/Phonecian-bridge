@@ -512,7 +512,7 @@ impl Network {
                     continue;
                 }
 
-                let next_index = envelope.route_index + 1;
+                let mut next_index = envelope.route_index + 1;
                 let Some(mut next) = envelope.route.get(next_index).copied() else {
                     self.events.push(SimEvent::Rejected {
                         node: id,
@@ -539,7 +539,8 @@ impl Network {
                             });
                             envelope.route = route;
                             envelope.route_index = 0;
-                            next = envelope.route[1];
+                            next_index = 1;
+                            next = envelope.route[next_index];
                         }
                         _ => {
                             self.events.push(SimEvent::WaitingForLink {
@@ -749,6 +750,7 @@ mod tests {
             20,
         ))
         .unwrap();
+        net.set_link(NodeId::RelayR, NodeId::GatewayG, false);
         net.run_ticks(3);
         assert!(!net.is_delivered(1));
         assert_eq!(net.node(NodeId::RelayR).unwrap().queued_messages(), 1);
