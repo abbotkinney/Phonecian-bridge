@@ -180,29 +180,67 @@ mod tests {
     #[test]
     fn only_newer_sequences_replace_a_live_advertisement() {
         let mut table = DiscoveryTable::new(key(1), 8);
-        assert_eq!(table.ingest(advertisement(3, 4, 10), key(2), 5), IngestResult::Accepted);
-        assert_eq!(table.ingest(advertisement(3, 4, 10), key(2), 6), IngestResult::Duplicate);
-        assert_eq!(table.ingest(advertisement(3, 3, 10), key(2), 6), IngestResult::Stale);
-        assert_eq!(table.ingest(advertisement(3, 5, 10), key(2), 6), IngestResult::Accepted);
-        assert_eq!(table.remote_advertisements().next().unwrap().advertisement.sequence, 5);
+        assert_eq!(
+            table.ingest(advertisement(3, 4, 10), key(2), 5),
+            IngestResult::Accepted
+        );
+        assert_eq!(
+            table.ingest(advertisement(3, 4, 10), key(2), 6),
+            IngestResult::Duplicate
+        );
+        assert_eq!(
+            table.ingest(advertisement(3, 3, 10), key(2), 6),
+            IngestResult::Stale
+        );
+        assert_eq!(
+            table.ingest(advertisement(3, 5, 10), key(2), 6),
+            IngestResult::Accepted
+        );
+        assert_eq!(
+            table
+                .remote_advertisements()
+                .next()
+                .unwrap()
+                .advertisement
+                .sequence,
+            5
+        );
     }
 
     #[test]
     fn expired_entries_are_removed_and_may_be_relearned() {
         let mut table = DiscoveryTable::new(key(1), 1);
-        assert_eq!(table.ingest(advertisement(3, 1, 2), key(2), 5), IngestResult::Accepted);
+        assert_eq!(
+            table.ingest(advertisement(3, 1, 2), key(2), 5),
+            IngestResult::Accepted
+        );
         assert_eq!(table.expire(7), 1);
         assert_eq!(table.remote_len(), 0);
-        assert_eq!(table.ingest(advertisement(3, 1, 2), key(2), 7), IngestResult::Accepted);
+        assert_eq!(
+            table.ingest(advertisement(3, 1, 2), key(2), 7),
+            IngestResult::Accepted
+        );
     }
 
     #[test]
     fn remote_cache_is_bounded_and_self_or_zero_lease_is_rejected() {
         let mut table = DiscoveryTable::new(key(1), 1);
-        assert_eq!(table.ingest(advertisement(1, 1, 10), key(2), 0), IngestResult::Expired);
-        assert_eq!(table.ingest(advertisement(3, 1, 0), key(2), 0), IngestResult::Expired);
-        assert_eq!(table.ingest(advertisement(3, 1, 10), key(2), 0), IngestResult::Accepted);
-        assert_eq!(table.ingest(advertisement(4, 1, 10), key(2), 0), IngestResult::CapacityFull);
+        assert_eq!(
+            table.ingest(advertisement(1, 1, 10), key(2), 0),
+            IngestResult::Expired
+        );
+        assert_eq!(
+            table.ingest(advertisement(3, 1, 0), key(2), 0),
+            IngestResult::Expired
+        );
+        assert_eq!(
+            table.ingest(advertisement(3, 1, 10), key(2), 0),
+            IngestResult::Accepted
+        );
+        assert_eq!(
+            table.ingest(advertisement(4, 1, 10), key(2), 0),
+            IngestResult::CapacityFull
+        );
     }
 
     #[test]
