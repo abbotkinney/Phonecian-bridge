@@ -176,6 +176,13 @@ impl DiscoveryPacket {
     }
 }
 
+/// Direction suggested by a bounded inventory comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InventoryAction {
+    Offer { origin: NodeKey, sequence: u64 },
+    Request { origin: NodeKey, sequence: u64 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReceiveDisposition {
     Accepted {
@@ -319,6 +326,44 @@ impl PeerExchange {
                 (None, None) => None,
             })
             .collect()
+    }
+
+    /// Signed statements for currently live advertisements. Expired entries are
+    /// intentionally absent; the origin must publish a newer sequence to renew.
+    pub fn live_inventory(&self, hops_remaining: u8) -> Result<Vec<Vec<u8>>, ExchangeError> {
+        let mut packets = Vec::new();
+        for signed in self.receiver.live_signed_advertisements() {
+            packets.push(DiscoveryPacket {
+                advertisement: signed.clone(),
+                hops_remaining,
+            }.encode()?);
+        }
+        packets.sort();
+        Ok(packets)
+    }
+
+    /// Compare durable per-origin high-water marks with a peer's inventory.
+    /// Unknown/newer remote records are requested; newer local records are offered.
+    pub fn reconcile_inventory(&self, remote: &[(NodeKey, u64)]) -> Vec<InventoryAction> {
+        let local: std::collections::BTreeMap<NodeKey, u64> =
+            self.receiver.known_sequences().collect();
+        let remote: std::collections::BTreeMap<NodeKey, u64> = remote.iter().copied().collect();
+        let mut origins: std::collections::BTreeSet<NodeKey> = local.keys().copied().collect();
+        origins.extend(remote.keys().copied());
+        origins.into_iter().filter_map(|origin| {
+            match (local.get(&origin), remote.get(&origin)) {
+                (Some(local_sequence), Some(remote_sequence)) if local_sequence > remote_sequence =>
+                    Some(InventoryAction::Offer { origin, sequence: *local_sequence }),
+                (Some(local_sequence), Some(remote_sequence)) if remote_sequence > local_sequence =>
+                    Some(InventoryAction::Request { origin, sequence: *remote_sequence }),
+                (Some(_), Some(_)) => None,
+                (Some(local_sequence), None) =>
+                    Some(InventoryAction::Offer { origin, sequence: *local_sequence }),
+                (None, Some(remote_sequence)) =>
+                    Some(InventoryAction::Request { origin, sequence: *remote_sequence }),
+                (None, None) => None,
+            }
+        }).collect()
     }
 
     pub fn expire(&mut self, now_tick: u64) -> usize {
