@@ -512,26 +512,27 @@ impl Network {
                 }
 
                 let next_index = envelope.route_index + 1;
-                let Some(next) = envelope.route.get(next_index).copied() else {
-                    self.events.push(SimEvent::Rejected {
-                        node: id,
-                        message: envelope.id,
-                        reason: SimError::InvalidRoute,
-                    });
+                let Some(mut next) = envelope.route.get(next_index).copied() else {
+                    self.events.push(SimEvent::Rejected { node: id, message: envelope.id, reason: SimError::InvalidRoute });
                     continue;
                 };
-
                 if !self.link_available(id, next) {
-                    self.events.push(SimEvent::WaitingForLink {
-                        node: id,
-                        next,
-                        message: envelope.id,
-                    });
-                    self.nodes
-                        .get_mut(&id)
-                        .expect("known node")
-                        .push_front(envelope);
-                    continue;
+                    let previous_next = next;
+                    let forbidden: BTreeSet<NodeId> = envelope.provenance.iter().map(|hop| hop.node).filter(|visited| *visited != id && *visited != envelope.destination).collect();
+                    match self.discover_route_avoiding(id, envelope.destination, &forbidden) {
+                        Ok(route) if route.len() > 1 => {
+                            self.events.push(SimEvent::RouteRepaired { node: id, message: envelope.id, previous_next, new_route: route.clone() });
+                            envelope.route = route;
+                            envelope.route_index = 0;
+                            next = envelope.route[1];
+                        }
+                        _ => {
+                            self.events.push(SimEvent::WaitingForLink { node: id, next: previous_next, message: envelope.id });
+                            self.events.push(SimEvent::WaitingForRoute { node: id, destination: envelope.destination, message: envelope.id });
+                            self.nodes.get_mut(&id).expect("known node").push_front(envelope);
+                            continue;
+                        }
+                    }
                 }
 
                 envelope.provenance.push(Provenance {
