@@ -2,9 +2,10 @@
 
 ## Scope
 
-This phase authenticates discovery advertisements and adds bounded in-process
-replay tracking. It does not implement network transport, gossip propagation,
-durable replay state, peer authorization, service health checks, or route proof.
+This phase authenticates discovery advertisements and provides both an
+in-memory receiver and an opt-in persistent receiver. It does not implement
+network transport, gossip propagation, peer authorization, service health
+checks, or route proof.
 
 ## Identity binding
 
@@ -27,39 +28,47 @@ The signed byte string is exactly:
 
 The signature is Ed25519 over the complete byte string. Service lists are
 limited to 32 entries, must be strictly sorted, and lease_ticks must be nonzero.
-The domain separator prevents this signature from being reused as a signature
-for a different protocol message type.
 
 ## Receive rules
 
 - Verify the Ed25519 signature and public-key-to-NodeKey binding first.
 - Reject malformed or noncanonical service lists.
-- Track the highest accepted sequence per origin.
-- Reject a sequence less than or equal to the high-water mark as replay.
+- Reject a sequence less than or equal to the origin's high-water mark.
 - Keep replay high-water marks after advertisement lease expiry.
-- Bound replay-state entries to the configured remote-entry capacity.
-- If replay state is full, fail closed for new origins; do not evict an origin's
-  high-water mark merely to admit another peer.
-- Continue to keep direct-neighbor observations separate from remote service
-  advertisements.
+- Bound replay-state entries to the configured capacity; fail closed when full.
+- Keep direct-neighbor observations separate from remote service advertisements.
 
-## Persistence and restart limitation
+## Persistent replay store
 
-The high-water map is currently in memory. A process restart loses replay
-history. A production implementation must persist (origin, highest_sequence)
-atomically before treating an advertisement as durably accepted, or use a
-fresh session challenge/nonce protocol with explicit restart semantics. This
-phase does not claim restart-safe replay protection.
+`ReplayStore` stores a bounded, sorted snapshot of (NodeKey, highest sequence)
+records. Updates write a temporary file, sync it, atomically rename it over the
+snapshot, and sync the parent directory before changing in-memory state. The
+snapshot includes a SHA-256 checksum to detect accidental corruption; this is
+not a keyed integrity mechanism.
+
+`PersistentAuthenticatedDiscovery` verifies the advertisement, checks the
+persisted high-water mark, persists the new sequence, and only then admits the
+advertisement to its in-memory discovery table. Storage errors fail closed.
+Expired advertisements are removed from the live table, but their persistent
+high-water marks remain.
+
+The store is single-writer: one process must own the path. It is not a
+multi-process database. If the state file is missing, a new empty store is
+created; operators must therefore protect the state directory from deletion
+or rollback. A local attacker able to replace the file can roll back replay
+protection. Production deployment needs OS-level file permissions, backup and
+restore policy, and potentially hardware-backed monotonic state.
 
 ## Trust limitations
 
 A valid signature proves control of the private key corresponding to the
 advertised public key and integrity of the signed fields. It does not prove
 that the node is online, reachable, uncompromised, authorized to provide a
-service, or telling the truth about capacity. Relays cannot turn an advertisement
-into a direct-neighbor observation.
+service, or telling the truth about capacity. Relays cannot turn an
+advertisement into a direct-neighbor observation.
 
 ## Tests
 
-Tests cover valid signatures, field tampering, key/identity mismatch, replay
-after lease expiry, canonical service ordering, and bounded replay state.
+Tests cover signature validation, field tampering, identity mismatch,
+canonical service ordering, bounded replay state, durable reopen, replay after
+restart, and corrupt-state fail-closed behavior.
