@@ -271,7 +271,13 @@ impl PeerExchange {
         let mut packets = Vec::new();
         for entry in self.receiver.remote_advertisements() {
             let signed = SignedAdvertisement::sign_from_cached(&entry.advertisement)?;
-            packets.push(DiscoveryPacket { advertisement: signed, hops_remaining }.encode()?);
+            packets.push(
+                DiscoveryPacket {
+                    advertisement: signed,
+                    hops_remaining,
+                }
+                .encode()?,
+            );
         }
         packets.sort();
         Ok(packets)
@@ -281,22 +287,38 @@ impl PeerExchange {
     /// are offered; remote newer or unknown origins are requested. Equal entries
     /// need no action. This is a planning primitive; it sends no packets.
     pub fn reconcile_inventory(&self, remote: &[(NodeKey, u64)]) -> Vec<InventoryAction> {
-        let local: std::collections::BTreeMap<NodeKey, u64> = self.receiver.known_sequences().collect();
+        let local: std::collections::BTreeMap<NodeKey, u64> =
+            self.receiver.known_sequences().collect();
         let remote: std::collections::BTreeMap<NodeKey, u64> = remote.iter().copied().collect();
         let mut origins: std::collections::BTreeSet<NodeKey> = local.keys().copied().collect();
         origins.extend(remote.keys().copied());
-        origins.into_iter().filter_map(|origin| {
-            match (local.get(&origin), remote.get(&origin)) {
-                (Some(local_seq), Some(remote_seq)) if local_seq > remote_seq =>
-                    Some(InventoryAction::Offer { origin, sequence: *local_seq }),
-                (Some(local_seq), Some(remote_seq)) if remote_seq > local_seq =>
-                    Some(InventoryAction::Request { origin, sequence: *remote_seq }),
+        origins
+            .into_iter()
+            .filter_map(|origin| match (local.get(&origin), remote.get(&origin)) {
+                (Some(local_seq), Some(remote_seq)) if local_seq > remote_seq => {
+                    Some(InventoryAction::Offer {
+                        origin,
+                        sequence: *local_seq,
+                    })
+                }
+                (Some(local_seq), Some(remote_seq)) if remote_seq > local_seq => {
+                    Some(InventoryAction::Request {
+                        origin,
+                        sequence: *remote_seq,
+                    })
+                }
                 (Some(_), Some(_)) => None,
-                (Some(local_seq), None) => Some(InventoryAction::Offer { origin, sequence: *local_seq }),
-                (None, Some(remote_seq)) => Some(InventoryAction::Request { origin, sequence: *remote_seq }),
+                (Some(local_seq), None) => Some(InventoryAction::Offer {
+                    origin,
+                    sequence: *local_seq,
+                }),
+                (None, Some(remote_seq)) => Some(InventoryAction::Request {
+                    origin,
+                    sequence: *remote_seq,
+                }),
                 (None, None) => None,
-            }
-        }).collect()
+            })
+            .collect()
     }
 
     pub fn expire(&mut self, now_tick: u64) -> usize {
