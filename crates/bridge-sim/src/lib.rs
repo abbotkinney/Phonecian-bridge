@@ -256,6 +256,7 @@ impl Network {
         network.set_link(NodeId::GatewayG, NodeId::C, true);
         // Alternate path: A -> G -> C -> B. It remains available if R fails.
         network.set_link(NodeId::A, NodeId::GatewayG, true);
+        network.set_link(NodeId::RelayR, NodeId::GatewayG, true);
         network.set_link(NodeId::C, NodeId::B, true);
         network
     }
