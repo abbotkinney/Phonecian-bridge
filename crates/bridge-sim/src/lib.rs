@@ -152,6 +152,7 @@ pub enum SimError {
     MessageBudgetExceeded { id: u64, size: usize, budget: usize },
     QueueFull(NodeId),
     Duplicate(u64),
+    NoRoute { from: NodeId, to: NodeId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -229,6 +230,9 @@ impl Network {
         };
         network.set_link(NodeId::A, NodeId::RelayR, true);
         network.set_link(NodeId::GatewayG, NodeId::C, true);
+        // Alternate path: A -> G -> C -> B. It remains available if R fails.
+        network.set_link(NodeId::A, NodeId::GatewayG, true);
+        network.set_link(NodeId::C, NodeId::B, true);
         network
     }
 
@@ -265,6 +269,56 @@ impl Network {
 
     pub fn delivered_message(&self, id: u64) -> Option<&Envelope> {
         self.delivered.get(&id)
+    }
+
+    /// Discover the shortest currently available route using deterministic BFS.
+    /// Equal-length choices are resolved by NodeId ordering, not timing.
+    pub fn discover_route(&self, from: NodeId, to: NodeId) -> Result<Vec<NodeId>, SimError> {
+        if !self.nodes.contains_key(&from) {
+            return Err(SimError::UnknownNode(from));
+        }
+        if !self.nodes.contains_key(&to) {
+            return Err(SimError::UnknownNode(to));
+        }
+        if from == to {
+            return Ok(vec![from]);
+        }
+
+        let mut frontier = VecDeque::from([from]);
+        let mut parent: BTreeMap<NodeId, Option<NodeId>> = BTreeMap::new();
+        parent.insert(from, None);
+
+        while let Some(current) = frontier.pop_front() {
+            for candidate in self.nodes.keys().copied() {
+                if parent.contains_key(&candidate) || !self.link_available(current, candidate) {
+                    continue;
+                }
+                parent.insert(candidate, Some(current));
+                if candidate == to {
+                    let mut route = vec![to];
+                    let mut cursor = to;
+                    while let Some(Some(previous)) = parent.get(&cursor) {
+                        route.push(*previous);
+                        cursor = *previous;
+                    }
+                    route.reverse();
+                    return Ok(route);
+                }
+                frontier.push_back(candidate);
+            }
+        }
+
+        Err(SimError::NoRoute { from, to })
+    }
+
+    /// Fill the route from current link discovery, then enqueue the message.
+    /// This chooses a route at injection time; per-hop repair is a later phase.
+    pub fn inject_discovered(&mut self, mut envelope: Envelope) -> Result<Vec<NodeId>, SimError> {
+        let route = self.discover_route(envelope.origin, envelope.destination)?;
+        envelope.route = route.clone();
+        envelope.route_index = 0;
+        self.inject(envelope)?;
+        Ok(route)
     }
 
     pub fn inject(&mut self, envelope: Envelope) -> Result<(), SimError> {
@@ -568,6 +622,33 @@ mod tests {
         net.run_ticks(3);
         assert!(net.is_delivered(1));
         assert_eq!(net.delivered_message(1).unwrap().payload, b"hello");
+    }
+
+    #[test]
+    fn discovers_alternate_route_when_constrained_relay_disappears() {
+        let mut net = Network::test_topology();
+        net.set_link(NodeId::A, NodeId::RelayR, false);
+
+        let envelope = message(90, vec![NodeId::A, NodeId::B], b"rerouted", 30);
+        let route = net.inject_discovered(envelope).unwrap();
+        assert_eq!(route, vec![NodeId::A, NodeId::GatewayG, NodeId::C, NodeId::B]);
+
+        net.run_ticks(8);
+        assert!(net.is_delivered(90));
+        let received = net.delivered_message(90).unwrap();
+        assert_eq!(received.route, route);
+        assert!(received.provenance.iter().any(|hop| hop.node == NodeId::GatewayG));
+    }
+
+    #[test]
+    fn discovery_reports_no_route_when_all_paths_are_cut() {
+        let mut net = Network::test_topology();
+        net.set_link(NodeId::A, NodeId::RelayR, false);
+        net.set_link(NodeId::A, NodeId::GatewayG, false);
+        assert_eq!(
+            net.discover_route(NodeId::A, NodeId::B),
+            Err(SimError::NoRoute { from: NodeId::A, to: NodeId::B })
+        );
     }
 
     #[test]
