@@ -219,6 +219,16 @@ impl Network {
         self.nodes.get(&id)
     }
 
+    /// Configure an archive quota for deterministic tests and simulations.
+    pub fn set_archive_limit(&mut self, id: NodeId, bytes: usize) -> Result<(), SimError> {
+        let node = self.nodes.get_mut(&id).ok_or(SimError::UnknownNode(id))?;
+        if node.role != NodeRole::Archive || bytes < node.archive_bytes {
+            return Err(SimError::InvalidRoute);
+        }
+        node.archive_limit_bytes = bytes;
+        Ok(())
+    }
+
     pub fn is_delivered(&self, id: u64) -> bool {
         self.delivered.contains_key(&id)
     }
@@ -448,10 +458,10 @@ mod tests {
         too_large.max_bytes = 64;
         assert!(matches!(net.inject(too_large), Err(SimError::MessageBudgetExceeded { .. })));
 
-        let mut first = message(3, vec![NodeId::A, NodeId::RelayR], &[0; 64], 20);
-        first.max_bytes = 64;
-        net.inject(first).unwrap();
-        let second = message(4, vec![NodeId::A, NodeId::RelayR], b"x", 20);
+        for id in 3..7 {
+            net.inject(message(id, vec![NodeId::A, NodeId::RelayR], &[0; 64], 20)).unwrap();
+        }
+        let second = message(7, vec![NodeId::A, NodeId::RelayR], b"x", 20);
         assert_eq!(net.inject(second), Err(SimError::QueueFull(NodeId::A)));
         assert!(net.node(NodeId::A).unwrap().queued_bytes() <= net.node(NodeId::A).unwrap().queue_limit_bytes);
     }
@@ -491,11 +501,14 @@ mod tests {
     fn archive_quota_is_enforced() {
         let mut net = Network::test_topology();
         let payload = vec![1; 64];
+        net.set_archive_limit(NodeId::C, 32).unwrap();
         net.inject(message(8, vec![NodeId::A, NodeId::C], &payload, 20)).unwrap();
         net.set_link(NodeId::A, NodeId::C, true);
         net.run_ticks(3);
-        assert!(net.is_delivered(8));
-        assert!(net.node(NodeId::C).unwrap().archived_bytes() <= 1024);
+        assert!(!net.is_delivered(8));
+        assert_eq!(net.node(NodeId::C).unwrap().archived_bytes(), 0);
+        assert_eq!(net.node(NodeId::C).unwrap().queued_messages(), 1);
+        assert!(net.events.iter().any(|e| matches!(e, SimEvent::ArchiveFull { message: 8, .. })));
     }
 
     #[test]
