@@ -197,6 +197,7 @@ impl AuthenticatedDiscovery {
 /// path. High-water state is committed durably before the advertisement enters
 /// the in-memory discovery table. A storage failure fails closed.
 pub struct PersistentAuthenticatedDiscovery {
+    local_node: NodeKey,
     table: DiscoveryTable,
     replay: ReplayStore,
 }
@@ -208,6 +209,7 @@ impl PersistentAuthenticatedDiscovery {
         replay_path: impl AsRef<Path>,
     ) -> Result<Self, ReplayStoreError> {
         Ok(Self {
+            local_node,
             table: DiscoveryTable::new(local_node, max_remote_entries),
             replay: ReplayStore::open(replay_path, max_remote_entries)?,
         })
@@ -222,6 +224,9 @@ impl PersistentAuthenticatedDiscovery {
         signed.verify()?;
         let origin = signed.advertisement.origin;
         let sequence = signed.advertisement.sequence;
+        if origin == self.local_node {
+            return Ok(IngestResult::Expired);
+        }
 
         if self
             .replay
