@@ -503,13 +503,25 @@ mod tests {
         let local_origin = packet(9, 4, 3).advertisement.advertisement.origin;
         let remote_origin = packet(10, 7, 3).advertisement.advertisement.origin;
         let local_packet = packet(9, 4, 3).encode().unwrap();
-        assert!(matches!(exchange.receive(&local_packet, incoming, 10).unwrap(), ReceiveDisposition::Accepted { .. }));
+        assert!(matches!(
+            exchange.receive(&local_packet, incoming, 10).unwrap(),
+            ReceiveDisposition::Accepted { .. }
+        ));
 
         let actions = exchange.reconcile_inventory(&[(local_origin, 3), (remote_origin, 7)]);
-        assert_eq!(actions, vec![
-            InventoryAction::Offer { origin: local_origin, sequence: 4 },
-            InventoryAction::Request { origin: remote_origin, sequence: 7 },
-        ]);
+        assert_eq!(
+            actions,
+            vec![
+                InventoryAction::Offer {
+                    origin: local_origin,
+                    sequence: 4
+                },
+                InventoryAction::Request {
+                    origin: remote_origin,
+                    sequence: 7
+                },
+            ]
+        );
         let _ = fs::remove_file(file);
     }
 
@@ -520,7 +532,10 @@ mod tests {
         let incoming = NodeKey([2; 16]);
         let mut exchange = PeerExchange::open(local, 8, &file).unwrap();
         let encoded = packet(9, 4, 3).encode().unwrap();
-        assert!(matches!(exchange.receive(&encoded, incoming, 10).unwrap(), ReceiveDisposition::Accepted { .. }));
+        assert!(matches!(
+            exchange.receive(&encoded, incoming, 10).unwrap(),
+            ReceiveDisposition::Accepted { .. }
+        ));
         assert_eq!(exchange.live_inventory(2).unwrap().len(), 1);
         assert_eq!(exchange.expire(110), 1);
         assert!(exchange.live_inventory(2).unwrap().is_empty());
