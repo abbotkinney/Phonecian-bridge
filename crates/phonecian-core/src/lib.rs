@@ -1,8 +1,9 @@
 //! Phonecian protocol primitives.
 //!
-//! Wire parsing and cryptographic constructions are intentionally not implemented
-//! until the unresolved format and security decisions are frozen.
+//! Wire parsing remains separate from authenticated discovery state. Cryptographic
+//! constructions use established libraries and are not a substitute for review.
 
+pub mod authenticated_discovery;
 pub mod discovery;
 pub mod evidence;
 pub mod resource;
