@@ -101,10 +101,13 @@ impl DurableAuthenticatedDiscovery {
 
     pub fn expire(&mut self, now_tick: u64) -> usize {
         let removed = self.table.expire(now_tick);
-        let live_origins: std::collections::BTreeSet<NodeKey> = self.table.remote_advertisements()
+        let live_origins: std::collections::BTreeSet<NodeKey> = self
+            .table
+            .remote_advertisements()
             .map(|entry| entry.advertisement.origin)
             .collect();
-        self.live_signed.retain(|origin, _| live_origins.contains(origin));
+        self.live_signed
+            .retain(|origin, _| live_origins.contains(origin));
         removed
     }
 
