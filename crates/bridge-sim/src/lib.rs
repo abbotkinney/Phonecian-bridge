@@ -631,13 +631,19 @@ mod tests {
 
         let envelope = message(90, vec![NodeId::A, NodeId::B], b"rerouted", 30);
         let route = net.inject_discovered(envelope).unwrap();
-        assert_eq!(route, vec![NodeId::A, NodeId::GatewayG, NodeId::C, NodeId::B]);
+        assert_eq!(
+            route,
+            vec![NodeId::A, NodeId::GatewayG, NodeId::C, NodeId::B]
+        );
 
         net.run_ticks(8);
         assert!(net.is_delivered(90));
         let received = net.delivered_message(90).unwrap();
         assert_eq!(received.route, route);
-        assert!(received.provenance.iter().any(|hop| hop.node == NodeId::GatewayG));
+        assert!(received
+            .provenance
+            .iter()
+            .any(|hop| hop.node == NodeId::GatewayG));
     }
 
     #[test]
@@ -647,7 +653,10 @@ mod tests {
         net.set_link(NodeId::A, NodeId::GatewayG, false);
         assert_eq!(
             net.discover_route(NodeId::A, NodeId::B),
-            Err(SimError::NoRoute { from: NodeId::A, to: NodeId::B })
+            Err(SimError::NoRoute {
+                from: NodeId::A,
+                to: NodeId::B
+            })
         );
     }
 
