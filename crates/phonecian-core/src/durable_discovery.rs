@@ -3,6 +3,8 @@
 //! Advertisement state is staged on a cloned table. The replay high-water mark
 //! is committed durably before the staged advertisement becomes visible.
 
+use std::collections::BTreeMap;
+
 use crate::authenticated_discovery::{AuthenticationError, SignedAdvertisement};
 use crate::discovery::{
     CachedAdvertisement, DirectNeighbor, DiscoveryTable, IngestResult, NodeKey,
@@ -35,8 +37,10 @@ impl std::error::Error for DurableDiscoveryError {}
 /// The replay file must be owned by one process and stored on trusted local
 /// storage. It is not a multi-writer coordination mechanism.
 pub struct DurableAuthenticatedDiscovery {
+    local_node: NodeKey,
     table: DiscoveryTable,
     replay: ReplayStore,
+    live_signed: BTreeMap<NodeKey, SignedAdvertisement>,
 }
 
 impl DurableAuthenticatedDiscovery {
@@ -46,8 +50,10 @@ impl DurableAuthenticatedDiscovery {
         replay_path: impl AsRef<std::path::Path>,
     ) -> Result<Self, ReplayStoreError> {
         Ok(Self {
+            local_node,
             table: DiscoveryTable::new(local_node, max_remote_entries),
             replay: ReplayStore::open(replay_path, max_remote_entries)?,
+            live_signed: BTreeMap::new(),
         })
     }
 
@@ -63,6 +69,10 @@ impl DurableAuthenticatedDiscovery {
 
         let origin = signed.advertisement.origin;
         let sequence = signed.advertisement.sequence;
+        if origin == self.local_node {
+            return Ok(IngestResult::Expired);
+        }
+        let signed_for_inventory = signed.clone();
         if self
             .replay
             .highest(&origin)
@@ -85,11 +95,17 @@ impl DurableAuthenticatedDiscovery {
             .advance(origin, sequence)
             .map_err(DurableDiscoveryError::ReplayStore)?;
         self.table = staged;
+        self.live_signed.insert(origin, signed_for_inventory);
         Ok(result)
     }
 
     pub fn expire(&mut self, now_tick: u64) -> usize {
-        self.table.expire(now_tick)
+        let removed = self.table.expire(now_tick);
+        let live_origins: std::collections::BTreeSet<NodeKey> = self.table.remote_advertisements()
+            .map(|entry| entry.advertisement.origin)
+            .collect();
+        self.live_signed.retain(|origin, _| live_origins.contains(origin));
+        removed
     }
 
     pub fn remote_advertisements(&self) -> impl Iterator<Item = &CachedAdvertisement> {
@@ -106,6 +122,17 @@ impl DurableAuthenticatedDiscovery {
 
     pub fn highest_sequence(&self, origin: &NodeKey) -> Option<u64> {
         self.replay.highest(origin)
+    }
+
+    /// Persisted high-water marks, including origins whose live leases expired.
+    pub fn known_sequences(&self) -> impl Iterator<Item = (NodeKey, u64)> + '_ {
+        self.replay.known_sequences()
+    }
+
+    /// Original signed statements for currently live advertisements. Signatures
+    /// are preserved; relays never need or receive origin private keys.
+    pub fn live_signed_advertisements(&self) -> impl Iterator<Item = &SignedAdvertisement> {
+        self.live_signed.values()
     }
 }
 
