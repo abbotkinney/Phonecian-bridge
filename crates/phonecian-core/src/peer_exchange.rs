@@ -9,9 +9,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::authenticated_discovery::{
-    AuthenticationError, SignedAdvertisement,
-};
+use crate::authenticated_discovery::{AuthenticationError, SignedAdvertisement};
 use crate::discovery::{
     DirectNeighbor, DiscoveryAdvertisement, IngestResult, NodeKey, ServiceHint,
 };
@@ -89,7 +87,9 @@ impl DiscoveryPacket {
     /// Decode and authenticate a canonical packet. Trailing bytes, unknown
     /// versions, unsorted service lists, and invalid signatures are rejected.
     pub fn decode(bytes: &[u8]) -> Result<Self, ExchangeError> {
-        if bytes.len() < FIXED_LEN || bytes.len() > MAX_PACKET_LEN || &bytes[..4] != MAGIC
+        if bytes.len() < FIXED_LEN
+            || bytes.len() > MAX_PACKET_LEN
+            || &bytes[..4] != MAGIC
             || bytes[4] != VERSION
         {
             return Err(ExchangeError::MalformedPacket);
@@ -118,9 +118,7 @@ impl DiscoveryPacket {
 
         let service_count = usize::from(bytes[offset]);
         offset += 1;
-        if service_count > MAX_SERVICES
-            || bytes.len() != FIXED_LEN + service_count * 3
-        {
+        if service_count > MAX_SERVICES || bytes.len() != FIXED_LEN + service_count * 3 {
             return Err(ExchangeError::MalformedPacket);
         }
 
@@ -180,7 +178,10 @@ impl DiscoveryPacket {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReceiveDisposition {
-    Accepted { forward_to: Vec<NodeKey>, forwarded_packet: Option<Vec<u8>> },
+    Accepted {
+        forward_to: Vec<NodeKey>,
+        forwarded_packet: Option<Vec<u8>>,
+    },
     Duplicate,
     HopLimitReached,
     NotAdmitted(IngestResult),
@@ -222,13 +223,13 @@ impl PeerExchange {
             return Ok(ReceiveDisposition::HopLimitReached);
         }
 
-        match self.receiver.ingest(
-            packet.advertisement.clone(),
-            learned_from,
-            received_at_tick,
-        ) {
+        match self
+            .receiver
+            .ingest(packet.advertisement.clone(), learned_from, received_at_tick)
+        {
             Ok(IngestResult::Accepted) => {
-                let mut forward_to: Vec<NodeKey> = self.receiver
+                let mut forward_to: Vec<NodeKey> = self
+                    .receiver
                     .direct_neighbors()
                     .map(|neighbor| neighbor.peer)
                     .filter(|peer| *peer != learned_from)
@@ -238,10 +239,13 @@ impl PeerExchange {
                 let forwarded_packet = if forward_to.is_empty() {
                     None
                 } else {
-                    Some(DiscoveryPacket {
-                        advertisement: packet.advertisement,
-                        hops_remaining: packet.hops_remaining - 1,
-                    }.encode()?)
+                    Some(
+                        DiscoveryPacket {
+                            advertisement: packet.advertisement,
+                            hops_remaining: packet.hops_remaining - 1,
+                        }
+                        .encode()?,
+                    )
                 };
 
                 Ok(ReceiveDisposition::Accepted {
@@ -256,9 +260,7 @@ impl PeerExchange {
             Err(DurableDiscoveryError::Authentication(error)) => {
                 Err(ExchangeError::InvalidSignature(error))
             }
-            Err(DurableDiscoveryError::ReplayStore(error)) => {
-                Err(ExchangeError::Storage(error))
-            }
+            Err(DurableDiscoveryError::ReplayStore(error)) => Err(ExchangeError::Storage(error)),
         }
     }
 
@@ -280,7 +282,10 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn path() -> std::path::PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("phonecian-peer-exchange-{nonce}.bin"))
     }
 
@@ -292,8 +297,14 @@ mod tests {
             sequence,
             lease_ticks: 100,
             services: vec![
-                ServiceHint { service_id: 1, capacity_class: 2 },
-                ServiceHint { service_id: 3, capacity_class: 1 },
+                ServiceHint {
+                    service_id: 1,
+                    capacity_class: 2,
+                },
+                ServiceHint {
+                    service_id: 3,
+                    capacity_class: 1,
+                },
             ],
         };
         DiscoveryPacket {
@@ -314,11 +325,17 @@ mod tests {
         let encoded = packet(9, 4, 3).encode().unwrap();
         let mut trailing = encoded.clone();
         trailing.push(0);
-        assert!(matches!(DiscoveryPacket::decode(&trailing), Err(ExchangeError::MalformedPacket)));
+        assert!(matches!(
+            DiscoveryPacket::decode(&trailing),
+            Err(ExchangeError::MalformedPacket)
+        ));
 
         let mut tampered = encoded;
         tampered[30] ^= 1;
-        assert!(matches!(DiscoveryPacket::decode(&tampered), Err(ExchangeError::InvalidSignature(_))));
+        assert!(matches!(
+            DiscoveryPacket::decode(&tampered),
+            Err(ExchangeError::InvalidSignature(_))
+        ));
     }
 
     #[test]
@@ -342,7 +359,10 @@ mod tests {
         let encoded = packet(9, 4, 3).encode().unwrap();
         let result = exchange.receive(&encoded, incoming, 10).unwrap();
         match result {
-            ReceiveDisposition::Accepted { forward_to, forwarded_packet } => {
+            ReceiveDisposition::Accepted {
+                forward_to,
+                forwarded_packet,
+            } => {
                 assert_eq!(forward_to, vec![other]);
                 let forwarded = DiscoveryPacket::decode(&forwarded_packet.unwrap()).unwrap();
                 assert_eq!(forwarded.hops_remaining, 2);
