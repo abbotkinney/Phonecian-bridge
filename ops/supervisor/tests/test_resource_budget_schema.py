@@ -72,6 +72,14 @@ class ResourceBudgetSchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.add_lease("lease-2", "w1", 120)
 
+    def test_resource_envelope_rejects_existing_non_read_report_grants(self):
+        self.add_worker("w1")
+        self.db.execute(
+            "INSERT INTO supervisor_grants(worker_id,resource_id,scope,enabled,granted_at) VALUES('w1','resource-a','compute:run',1,'now')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.enable_policy()
+
     def test_telemetry_node_binding_is_unique(self):
         self.add_worker("w1")
         self.db.execute("INSERT INTO supervisor_workers(worker_id,project_id,token_hash,enabled,created_at,rotated_at) VALUES('w2','project-a','hash-w2',1,'now','now')")
