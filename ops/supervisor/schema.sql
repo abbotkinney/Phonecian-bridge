@@ -69,3 +69,92 @@ CREATE TABLE IF NOT EXISTS supervisor_audit (
   detail TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+
+-- Additive Oscar resource envelope. Existing lease/energy tables remain canonical.
+-- Disabled by default so existing installations retain their current lease policy
+-- until an operator explicitly enables these additional ceilings.
+CREATE TABLE IF NOT EXISTS supervisor_resource_policy (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+  max_workers INTEGER NOT NULL DEFAULT 3 CHECK (max_workers BETWEEN 0 AND 3),
+  max_cpu_millicores INTEGER NOT NULL DEFAULT 250 CHECK (max_cpu_millicores BETWEEN 0 AND 250),
+  max_memory_mb INTEGER NOT NULL DEFAULT 256 CHECK (max_memory_mb BETWEEN 0 AND 256),
+  max_runtime_seconds_per_day INTEGER NOT NULL DEFAULT 900 CHECK (max_runtime_seconds_per_day BETWEEN 0 AND 900),
+  updated_at TEXT NOT NULL
+);
+INSERT OR IGNORE INTO supervisor_resource_policy(singleton,enabled,max_workers,max_cpu_millicores,max_memory_mb,max_runtime_seconds_per_day,updated_at)
+VALUES(1,0,3,250,256,900,datetime('now'));
+
+CREATE TABLE IF NOT EXISTS supervisor_worker_limits (
+  worker_id TEXT PRIMARY KEY REFERENCES supervisor_workers(worker_id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+  cpu_millicores INTEGER NOT NULL DEFAULT 0 CHECK (cpu_millicores BETWEEN 0 AND 250),
+  memory_mb INTEGER NOT NULL DEFAULT 0 CHECK (memory_mb BETWEEN 0 AND 256),
+  max_runtime_seconds_per_day INTEGER NOT NULL DEFAULT 0 CHECK (max_runtime_seconds_per_day BETWEEN 0 AND 900),
+  updated_at TEXT NOT NULL
+);
+
+-- Explicit operator-attested link; telemetry enrollment never creates a worker or grant.
+CREATE TABLE IF NOT EXISTS supervisor_telemetry_bindings (
+  worker_id TEXT PRIMARY KEY REFERENCES supervisor_workers(worker_id) ON DELETE CASCADE,
+  telemetry_node_id TEXT NOT NULL UNIQUE CHECK (length(telemetry_node_id) BETWEEN 1 AND 64),
+  mapped_by TEXT NOT NULL,
+  mapped_at TEXT NOT NULL
+);
+
+-- Runtime is reserved at lease creation for the UTC day; release does not refund it.
+-- This is a conservative scheduling reservation, not measured CPU/runtime evidence.
+CREATE TABLE IF NOT EXISTS supervisor_runtime_ledger (
+  lease_id TEXT PRIMARY KEY REFERENCES supervisor_leases(lease_id) ON DELETE CASCADE,
+  worker_id TEXT NOT NULL REFERENCES supervisor_workers(worker_id),
+  runtime_day TEXT NOT NULL,
+  reserved_seconds INTEGER NOT NULL CHECK (reserved_seconds BETWEEN 1 AND 3600),
+  recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_supervisor_runtime_day ON supervisor_runtime_ledger(runtime_day,worker_id);
+
+CREATE TRIGGER IF NOT EXISTS supervisor_resource_policy_budget_update
+BEFORE UPDATE ON supervisor_resource_policy WHEN NEW.enabled=1
+BEGIN
+  SELECT CASE WHEN (SELECT COUNT(*) FROM supervisor_worker_limits WHERE enabled=1)>NEW.max_workers THEN RAISE(ABORT,'worker count budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(cpu_millicores),0) FROM supervisor_worker_limits WHERE enabled=1)>NEW.max_cpu_millicores THEN RAISE(ABORT,'CPU budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(memory_mb),0) FROM supervisor_worker_limits WHERE enabled=1)>NEW.max_memory_mb THEN RAISE(ABORT,'memory budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(max_runtime_seconds_per_day),0) FROM supervisor_worker_limits WHERE enabled=1)>NEW.max_runtime_seconds_per_day THEN RAISE(ABORT,'runtime budget exceeded') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_worker_limits_budget_insert
+BEFORE INSERT ON supervisor_worker_limits WHEN NEW.enabled=1 AND (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+BEGIN
+  SELECT CASE WHEN (SELECT COUNT(*) FROM supervisor_worker_limits WHERE enabled=1)+1>(SELECT max_workers FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'worker count budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(cpu_millicores),0) FROM supervisor_worker_limits WHERE enabled=1)+NEW.cpu_millicores>(SELECT max_cpu_millicores FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'CPU budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(memory_mb),0) FROM supervisor_worker_limits WHERE enabled=1)+NEW.memory_mb>(SELECT max_memory_mb FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'memory budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(max_runtime_seconds_per_day),0) FROM supervisor_worker_limits WHERE enabled=1)+NEW.max_runtime_seconds_per_day>(SELECT max_runtime_seconds_per_day FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'runtime budget exceeded') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_worker_limits_budget_update
+BEFORE UPDATE ON supervisor_worker_limits WHEN NEW.enabled=1 AND (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+BEGIN
+  SELECT CASE WHEN (SELECT COUNT(*) FROM supervisor_worker_limits WHERE enabled=1 AND worker_id<>OLD.worker_id)+1>(SELECT max_workers FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'worker count budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(cpu_millicores),0) FROM supervisor_worker_limits WHERE enabled=1 AND worker_id<>OLD.worker_id)+NEW.cpu_millicores>(SELECT max_cpu_millicores FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'CPU budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(memory_mb),0) FROM supervisor_worker_limits WHERE enabled=1 AND worker_id<>OLD.worker_id)+NEW.memory_mb>(SELECT max_memory_mb FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'memory budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(max_runtime_seconds_per_day),0) FROM supervisor_worker_limits WHERE enabled=1 AND worker_id<>OLD.worker_id)+NEW.max_runtime_seconds_per_day>(SELECT max_runtime_seconds_per_day FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'runtime budget exceeded') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_lease_resource_budget
+BEFORE INSERT ON supervisor_leases WHEN (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM supervisor_worker_limits l JOIN supervisor_telemetry_bindings b ON b.worker_id=l.worker_id WHERE l.worker_id=NEW.worker_id AND l.enabled=1) THEN RAISE(ABORT,'worker has no enabled resource limit and telemetry binding') END;
+  SELECT CASE WHEN (SELECT COUNT(*) FROM supervisor_worker_limits WHERE enabled=1)>(SELECT max_workers FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'worker count budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(cpu_millicores),0) FROM supervisor_worker_limits WHERE enabled=1)>(SELECT max_cpu_millicores FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'CPU budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(memory_mb),0) FROM supervisor_worker_limits WHERE enabled=1)>(SELECT max_memory_mb FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'memory budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(reserved_seconds),0) FROM supervisor_runtime_ledger WHERE runtime_day=date(NEW.created_at)) + CAST((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400 AS INTEGER) > (SELECT max_runtime_seconds_per_day FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'daily runtime budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(reserved_seconds),0) FROM supervisor_runtime_ledger WHERE runtime_day=date(NEW.created_at) AND worker_id=NEW.worker_id) + CAST((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400 AS INTEGER) > (SELECT max_runtime_seconds_per_day FROM supervisor_worker_limits WHERE worker_id=NEW.worker_id) THEN RAISE(ABORT,'worker daily runtime budget exceeded') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_lease_runtime_record
+AFTER INSERT ON supervisor_leases WHEN (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+BEGIN
+  INSERT INTO supervisor_runtime_ledger(lease_id,worker_id,runtime_day,reserved_seconds,recorded_at)
+  VALUES(NEW.lease_id,NEW.worker_id,date(NEW.created_at),MAX(1,CAST((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400 AS INTEGER)),NEW.created_at);
+END;
