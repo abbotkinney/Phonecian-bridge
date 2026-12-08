@@ -80,6 +80,53 @@ pub fn request_advertisement(
     Ok(transfer.accept_response(&body, current_tick(), replay)?)
 }
 
+/// Run a single-threaded listener until the caller requests shutdown.
+/// The listener is switched to nonblocking mode; idle polling is bounded by
+`poll_interval`. Each accepted peer is handled synchronously and bounded by
+`socket_timeout`, so at most one connection is active.
+pub fn serve_until<F, S>(
+    listener: &TcpListener,
+    poll_interval: Duration,
+    socket_timeout: Duration,
+    mut should_stop: S,
+    mut provide: F,
+) -> Result<usize, IpAdapterError>
+where
+    F: FnMut(&AdvertisementRequest) -> Option<Vec<u8>>,
+    S: FnMut() -> bool,
+{
+    if poll_interval.is_zero() || socket_timeout.is_zero() {
+        return Err(IpAdapterError::InvalidFrame);
+    }
+    listener.set_nonblocking(true)?;
+    let mut served = 0usize;
+    loop {
+        if should_stop() { return Ok(served); }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_read_timeout(Some(socket_timeout))?;
+                stream.set_write_timeout(Some(socket_timeout))?;
+                let result = (|| {
+                    let request_len = read_length(&mut stream)?;
+                    if request_len != MAX_REQUEST_BYTES { return Err(IpAdapterError::InvalidFrame); }
+                    let mut bytes = [0u8; MAX_REQUEST_BYTES];
+                    stream.read_exact(&mut bytes)?;
+                    let request = AdvertisementRequest::decode(&bytes)?;
+                    let body = provide(&request).ok_or(IpAdapterError::ResponseRejected)?;
+                    if body.is_empty() || body.len() > request.max_body_bytes as usize { return Err(IpAdapterError::InvalidFrame); }
+                    let packet = DiscoveryPacket::decode(&body).map_err(|_| IpAdapterError::ResponseRejected)?;
+                    let ad = &packet.advertisement.advertisement;
+                    if ad.origin != request.origin || ad.sequence <= request.after_sequence { return Err(IpAdapterError::ResponseRejected); }
+                    write_frame(&mut stream, &body)?;
+                    Ok(())
+                })();
+                if result.is_ok() { served += 1; }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(poll_interval),
+            Err(error) => return Err(IpAdapterError::Io(error)),
+        }
+    }
+}
 /// Serve a bounded number of sequential connections on one persistent listener.
 /// Each connection still carries exactly one request and response. A malformed
 /// or disconnected peer is isolated; the listener remains available for the
