@@ -158,3 +158,53 @@ BEGIN
   INSERT INTO supervisor_runtime_ledger(lease_id,worker_id,runtime_day,reserved_seconds,recorded_at)
   VALUES(NEW.lease_id,NEW.worker_id,date(NEW.created_at),MAX(1,CAST((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400 AS INTEGER)),NEW.created_at);
 END;
+
+
+-- Workers admitted under the new envelope are restricted to read/report scopes.
+CREATE TRIGGER IF NOT EXISTS supervisor_resource_policy_read_report_only
+BEFORE UPDATE ON supervisor_resource_policy WHEN NEW.enabled=1
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM supervisor_grants g
+    JOIN supervisor_worker_limits l ON l.worker_id=g.worker_id AND l.enabled=1
+    WHERE g.enabled=1 AND g.scope NOT IN ('telemetry:read','artifact:read','health:report')
+  ) THEN RAISE(ABORT,'resource-envelope workers may only hold read/report scopes') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_worker_limits_read_report_only_insert
+BEFORE INSERT ON supervisor_worker_limits WHEN NEW.enabled=1 AND (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM supervisor_grants g
+    WHERE g.worker_id=NEW.worker_id AND g.enabled=1
+      AND g.scope NOT IN ('telemetry:read','artifact:read','health:report')
+  ) THEN RAISE(ABORT,'resource-envelope workers may only hold read/report scopes') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_worker_limits_read_report_only_update
+BEFORE UPDATE ON supervisor_worker_limits WHEN NEW.enabled=1 AND (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM supervisor_grants g
+    WHERE g.worker_id=NEW.worker_id AND g.enabled=1
+      AND g.scope NOT IN ('telemetry:read','artifact:read','health:report')
+  ) THEN RAISE(ABORT,'resource-envelope workers may only hold read/report scopes') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_grants_read_report_only_insert
+BEFORE INSERT ON supervisor_grants WHEN NEW.enabled=1
+ AND (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+ AND EXISTS (SELECT 1 FROM supervisor_worker_limits WHERE worker_id=NEW.worker_id AND enabled=1)
+BEGIN
+  SELECT CASE WHEN NEW.scope NOT IN ('telemetry:read','artifact:read','health:report')
+    THEN RAISE(ABORT,'resource-envelope workers may only hold read/report scopes') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_grants_read_report_only_update
+BEFORE UPDATE ON supervisor_grants WHEN NEW.enabled=1
+ AND (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
+ AND EXISTS (SELECT 1 FROM supervisor_worker_limits WHERE worker_id=NEW.worker_id AND enabled=1)
+BEGIN
+  SELECT CASE WHEN NEW.scope NOT IN ('telemetry:read','artifact:read','health:report')
+    THEN RAISE(ABORT,'resource-envelope workers may only hold read/report scopes') END;
+END;
