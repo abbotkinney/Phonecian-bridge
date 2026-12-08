@@ -1,0 +1,585 @@
+{
+  "schema_version": 1,
+  "name": "CloudRAM",
+  "purpose": "Candidate resource map; not an authorization or scheduling authority.",
+  "generation": 0,
+  "generated_at": null,
+  "last_discovery": null,
+  "active_point_ids": [],
+  "history": [],
+  "points": [
+    {
+      "id": "simafri-free-vps",
+      "name": "Simafri Free VPS",
+      "kind": "vps",
+      "provider": "Simafri",
+      "jurisdiction": "Europe; legal entity to verify",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "SSH",
+        "HTTPS",
+        "Docker"
+      ],
+      "signup_url": "https://www.simafri.com/en/free-vps/",
+      "docs_url": "https://www.simafri.com/en/free-vps/",
+      "billing": "no_card_claim",
+      "limits": {
+        "duration": "No fixed expiry claimed with attribution",
+        "cpu": "0.5 vCPU",
+        "ram": "512 MB + 1 GB swap",
+        "disk": "5 GB NVMe",
+        "egress": null
+      },
+      "use_cases": [
+        "tiny Go collector",
+        "small API",
+        "cron worker"
+      ],
+      "constraints": [
+        "waitlist/project review",
+        "attribution link required"
+      ],
+      "probe": {
+        "type": "operator-provisioned-https-health",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://www.simafri.com/en/free-vps/",
+      "evidence_note": "Published offer; signup and provisioning not verified."
+    },
+    {
+      "id": "gratisvps-free-vps",
+      "name": "GratisVPS Free VPS",
+      "kind": "vps",
+      "provider": "GratisVPS",
+      "jurisdiction": "Unknown; verify legal entity",
+      "region": [
+        "Germany",
+        "France",
+        "Poland",
+        "UAE",
+        "Singapore",
+        "Australia",
+        "Japan",
+        "US"
+      ],
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "SSH",
+        "RDP",
+        "IPv4",
+        "IPv6"
+      ],
+      "signup_url": "https://gratisvps.net/get-started.html",
+      "docs_url": "https://gratisvps.net/terms.html",
+      "billing": "no_card_claim",
+      "limits": {
+        "duration": "1 year claimed",
+        "cpu": "2 vCPU",
+        "ram": "2 GB",
+        "disk": "40 GB NVMe",
+        "egress": "5 TB/month claimed"
+      },
+      "use_cases": [
+        "temporary collector host",
+        "Linux integration tests"
+      ],
+      "constraints": [
+        "provider legitimacy and signup must be checked",
+        "not provisioned"
+      ],
+      "probe": {
+        "type": "operator-provisioned-https-health",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://gratisvps.net/terms.html",
+      "evidence_note": "Provider-published claim; not independently verified by provisioning."
+    },
+    {
+      "id": "hostpeppy-trial",
+      "name": "HostPeppy VPS Trial",
+      "kind": "vps",
+      "provider": "HostPeppy",
+      "jurisdiction": "Unknown; verify",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "SSH"
+      ],
+      "signup_url": "https://hostpeppy.com/vps-hosting-trial",
+      "docs_url": "https://hostpeppy.com/vps-hosting-trial",
+      "billing": "no_card_claim",
+      "limits": {
+        "duration": "72 hours; extension may be requested",
+        "cpu": null,
+        "ram": null,
+        "disk": null,
+        "egress": null
+      },
+      "use_cases": [
+        "short Docker compatibility test",
+        "benchmark"
+      ],
+      "constraints": [
+        "resources unpublished",
+        "manual review"
+      ],
+      "probe": {
+        "type": "operator-provisioned-https-health",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://hostpeppy.com/vps-hosting-trial",
+      "evidence_note": "Provider-published claim; not provisioned."
+    },
+    {
+      "id": "daytona-sandbox",
+      "name": "Daytona",
+      "kind": "sandbox",
+      "provider": "Daytona",
+      "jurisdiction": "Unknown; verify",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "API",
+        "Linux"
+      ],
+      "signup_url": "https://www.daytona.com/pricing",
+      "docs_url": "https://www.daytona.com/pricing",
+      "billing": "free_quota",
+      "limits": {
+        "duration": "Sessions up to 1 hour on Starter",
+        "cpu": null,
+        "ram": "metered; no fixed free quota stated",
+        "disk": null,
+        "egress": "published allowance; verify current plan"
+      },
+      "use_cases": [
+        "ephemeral Go/Rust build",
+        "disposable integration tests"
+      ],
+      "constraints": [
+        "not persistent hosting",
+        "compute metered"
+      ],
+      "probe": {
+        "type": "official-documentation-check",
+        "target": "https://www.daytona.com/pricing"
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://www.daytona.com/pricing",
+      "evidence_note": "Plan data must be rechecked."
+    },
+    {
+      "id": "github-actions-runners",
+      "name": "GitHub Actions hosted runners",
+      "kind": "ci_runner",
+      "provider": "GitHub",
+      "jurisdiction": "United States",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "GitHub Actions",
+        "HTTPS"
+      ],
+      "signup_url": "https://github.com",
+      "docs_url": "https://docs.github.com/en/actions/reference/runners/github-hosted-runners",
+      "billing": "free_quota",
+      "limits": {
+        "duration": "Ephemeral job runner",
+        "cpu": "4 vCPU standard Linux public runner",
+        "ram": "16 GB",
+        "disk": "14 GB SSD"
+      },
+      "use_cases": [
+        "build/test",
+        "short-lived integration services"
+      ],
+      "constraints": [
+        "not a persistent server"
+      ],
+      "probe": {
+        "type": "official-documentation-check",
+        "target": "https://docs.github.com/en/actions/reference/runners/github-hosted-runners"
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://docs.github.com/en/actions/reference/runners/github-hosted-runners",
+      "evidence_note": "Job-scoped runner, not persistent hosting."
+    },
+    {
+      "id": "gitlab-ci-runners",
+      "name": "GitLab.com CI runners",
+      "kind": "ci_runner",
+      "provider": "GitLab",
+      "jurisdiction": "Unknown; verify",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "GitLab CI",
+        "HTTPS"
+      ],
+      "signup_url": "https://gitlab.com",
+      "docs_url": "https://docs.gitlab.com/ci/pipelines/compute_minutes/",
+      "billing": "free_quota",
+      "limits": {
+        "duration": "400 compute minutes/month for Free namespace (published)",
+        "cpu": null,
+        "ram": null,
+        "disk": null
+      },
+      "use_cases": [
+        "build/test",
+        "scheduled lightweight jobs"
+      ],
+      "constraints": [
+        "ephemeral runner",
+        "runner size changes minute consumption"
+      ],
+      "probe": {
+        "type": "official-documentation-check",
+        "target": "https://docs.gitlab.com/ci/pipelines/compute_minutes/"
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://docs.gitlab.com/ci/pipelines/compute_minutes/",
+      "evidence_note": "Quota must be rechecked."
+    },
+    {
+      "id": "railway-free",
+      "name": "Railway Free",
+      "kind": "edge",
+      "provider": "Railway",
+      "jurisdiction": "United States",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "HTTPS",
+        "containers"
+      ],
+      "signup_url": "https://railway.com",
+      "docs_url": "https://docs.railway.com/pricing/free-plan",
+      "billing": "free_quota",
+      "limits": {
+        "duration": "New-account grant claimed for 30 days; monthly free usage thereafter",
+        "cpu": "up to 1 vCPU/service",
+        "ram": "0.5 GB/service",
+        "disk": "0.5 GB volume"
+      },
+      "use_cases": [
+        "temporary API/webhook tests"
+      ],
+      "constraints": [
+        "services may sleep when idle",
+        "not reliable always-on collector"
+      ],
+      "probe": {
+        "type": "official-documentation-check",
+        "target": "https://docs.railway.com/pricing/free-plan"
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://docs.railway.com/pricing/free-plan",
+      "evidence_note": "Commercial free-tier terms; not persistent availability."
+    },
+    {
+      "id": "akash-console-trial",
+      "name": "Akash Console Trial",
+      "kind": "p2p_compute",
+      "provider": "Akash Network",
+      "jurisdiction": "Decentralized provider marketplace",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "Akash",
+        "containers"
+      ],
+      "signup_url": "https://akash.network/docs/getting-started/quick-start/",
+      "docs_url": "https://akash.network/docs/getting-started/choosing-your-console/",
+      "billing": "unknown",
+      "limits": {
+        "duration": "Trial deployment up to 24 hours; $1 credit claimed",
+        "cpu": null,
+        "ram": null,
+        "disk": null
+      },
+      "use_cases": [
+        "decentralized container deployment experiment"
+      ],
+      "constraints": [
+        "official docs conflict on identity/card verification",
+        "conditional only"
+      ],
+      "probe": {
+        "type": "official-documentation-check",
+        "target": "https://akash.network/docs/getting-started/quick-start/"
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://akash.network/docs/getting-started/",
+      "evidence_note": "Not confirmed to satisfy strict no-card rule."
+    },
+    {
+      "id": "golem-network",
+      "name": "Golem Network",
+      "kind": "p2p_compute",
+      "provider": "Golem",
+      "jurisdiction": "Decentralized provider network",
+      "region": null,
+      "languages": [
+        "English"
+      ],
+      "protocols": [
+        "Golem",
+        "GLM"
+      ],
+      "signup_url": "https://www.golem.network/",
+      "docs_url": "https://docs.golem.network/docs/golem/overview",
+      "billing": "token_payment",
+      "limits": {
+        "duration": "No free production duration published",
+        "cpu": null,
+        "ram": null,
+        "disk": null
+      },
+      "use_cases": [
+        "batch CPU jobs",
+        "parallel workloads"
+      ],
+      "constraints": [
+        "production requests pay providers in GLM",
+        "testnet is not production capacity"
+      ],
+      "probe": {
+        "type": "protocol-and-provider-discovery",
+        "target": "https://docs.golem.network/docs/golem/overview"
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://docs.golem.network/docs/golem/payments",
+      "evidence_note": "Compute network, not free persistent VPS."
+    },
+    {
+      "id": "ipfs-public-network",
+      "name": "IPFS public network",
+      "kind": "storage",
+      "provider": "IPFS ecosystem",
+      "jurisdiction": "Global peer network",
+      "region": null,
+      "languages": [
+        "Multilingual ecosystem"
+      ],
+      "protocols": [
+        "IPFS",
+        "libp2p"
+      ],
+      "signup_url": "https://docs.ipfs.tech/concepts/nodes/",
+      "docs_url": "https://docs.ipfs.tech/concepts/public-utilities/",
+      "billing": "no_card_claim",
+      "limits": {
+        "duration": "No hosted compute allocation",
+        "cpu": null,
+        "ram": null,
+        "disk": "local node storage"
+      },
+      "use_cases": [
+        "content addressing",
+        "peer discovery substrate"
+      ],
+      "constraints": [
+        "not compute hosting",
+        "public gateways best-effort"
+      ],
+      "probe": {
+        "type": "local-node-and-content-retrieval",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://docs.ipfs.tech/concepts/public-utilities/",
+      "evidence_note": "Protocol/network entry; not a hosting provider."
+    },
+    {
+      "id": "libp2p-relay",
+      "name": "libp2p Circuit Relay",
+      "kind": "relay",
+      "provider": "libp2p ecosystem",
+      "jurisdiction": "Global peer network",
+      "region": null,
+      "languages": [
+        "Multilingual ecosystem"
+      ],
+      "protocols": [
+        "libp2p",
+        "Circuit Relay v2"
+      ],
+      "signup_url": "https://libp2p.io/docs/circuit-relay/",
+      "docs_url": "https://github.com/libp2p/specs/blob/master/relay/circuit-v2.md",
+      "billing": "unknown",
+      "limits": {
+        "duration": "Operator-defined reservation",
+        "cpu": null,
+        "ram": null,
+        "disk": null,
+        "egress": "operator-defined"
+      },
+      "use_cases": [
+        "NAT traversal",
+        "peer fallback transport"
+      ],
+      "constraints": [
+        "forwards traffic; does not host workloads",
+        "public relay limits vary"
+      ],
+      "probe": {
+        "type": "libp2p-reservation-and-echo",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://libp2p.io/docs/circuit-relay/",
+      "evidence_note": "Protocol docs do not prove a live relay."
+    },
+    {
+      "id": "yggdrasil-overlay",
+      "name": "Yggdrasil Network",
+      "kind": "overlay",
+      "provider": "Yggdrasil community",
+      "jurisdiction": "Global peer network",
+      "region": null,
+      "languages": [
+        "Multilingual community"
+      ],
+      "protocols": [
+        "Yggdrasil",
+        "IPv6 overlay"
+      ],
+      "signup_url": "https://yggdrasilnetwork.org/",
+      "docs_url": "https://yggdrasilnetwork.org/configuration",
+      "billing": "no_card_claim",
+      "limits": {
+        "duration": "Peer-operator dependent",
+        "cpu": null,
+        "ram": null,
+        "disk": null
+      },
+      "use_cases": [
+        "mesh addressing",
+        "node-to-node connectivity"
+      ],
+      "constraints": [
+        "not a hosting provider",
+        "depends on reachable peers"
+      ],
+      "probe": {
+        "type": "overlay-peer-connectivity",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://github.com/yggdrasil-network/public-peers",
+      "evidence_note": "Peer list requires live checks."
+    },
+    {
+      "id": "tor-onion-service",
+      "name": "Tor Onion Services",
+      "kind": "onion_service",
+      "provider": "Tor Project / self-hosted operators",
+      "jurisdiction": "Global",
+      "region": null,
+      "languages": [
+        "Multilingual"
+      ],
+      "protocols": [
+        "Tor",
+        "Onion Services"
+      ],
+      "signup_url": "https://community.torproject.org/onion-services/setup/",
+      "docs_url": "https://community.torproject.org/onion-services/setup/",
+      "billing": "no_card_claim",
+      "limits": {
+        "duration": "Own host resources; no provider allocation",
+        "cpu": null,
+        "ram": null,
+        "disk": null
+      },
+      "use_cases": [
+        "reachability without public inbound IP"
+      ],
+      "constraints": [
+        "Tor does not provide a server or compute"
+      ],
+      "probe": {
+        "type": "onion-service-http-health",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://community.torproject.org/onion-services/setup/",
+      "evidence_note": "Reachability technology, not VPS hosting."
+    },
+    {
+      "id": "nostr-relays",
+      "name": "Nostr relays",
+      "kind": "relay",
+      "provider": "Independent relay operators",
+      "jurisdiction": "Global",
+      "region": null,
+      "languages": [
+        "Multilingual"
+      ],
+      "protocols": [
+        "Nostr",
+        "WebSocket",
+        "NIP-01"
+      ],
+      "signup_url": "https://nips.nostr.com/1",
+      "docs_url": "https://nips.nostr.com/1",
+      "billing": "unknown",
+      "limits": {
+        "duration": "Operator-defined",
+        "cpu": null,
+        "ram": null,
+        "disk": null
+      },
+      "use_cases": [
+        "asynchronous signaling",
+        "presence and discovery"
+      ],
+      "constraints": [
+        "not general compute",
+        "public relay limits vary"
+      ],
+      "probe": {
+        "type": "websocket-nip01-health",
+        "target": null
+      },
+      "status": "candidate",
+      "active": false,
+      "evidence_url": "https://nips.nostr.com/1",
+      "evidence_note": "Self-hostable protocol; public relay availability must be checked."
+    }
+  ]
+}
