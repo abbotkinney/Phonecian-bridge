@@ -39,6 +39,7 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
   try{
    await e.DB.prepare("UPDATE supervisor_resource_policy SET enabled=?,max_workers=?,max_cpu_millicores=?,max_memory_mb=?,max_runtime_seconds_per_day=?,updated_at=? WHERE singleton=1").bind(b.enabled?1:0,b.max_workers,b.max_cpu_millicores,b.max_memory_mb,b.max_runtime_seconds_per_day,new Date().toISOString()).run();
   }catch{return error("resource policy would undercut existing enabled worker limits",409)}
+  if(!b.enabled)await e.DB.prepare("UPDATE supervisor_leases SET status='released',released_at=? WHERE status='active'").bind(new Date().toISOString()).run();
   await audit(e,"admin","resource_policy.update","global",b);
   return json({updated:true,policy:await e.DB.prepare("SELECT * FROM supervisor_resource_policy WHERE singleton=1").first(),execution_enabled:false});
  }
@@ -51,8 +52,9 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
   try{
    await e.DB.prepare("INSERT INTO supervisor_worker_limits(worker_id,enabled,cpu_millicores,memory_mb,max_runtime_seconds_per_day,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET enabled=excluded.enabled,cpu_millicores=excluded.cpu_millicores,memory_mb=excluded.memory_mb,max_runtime_seconds_per_day=excluded.max_runtime_seconds_per_day,updated_at=excluded.updated_at").bind(id,b.enabled?1:0,b.cpu_millicores,b.memory_mb,b.max_runtime_seconds_per_day,new Date().toISOString()).run();
   }catch{return error("worker limits exceed the enabled global resource policy",409)}
+  if(!b.enabled)await e.DB.prepare("UPDATE supervisor_leases SET status='released',released_at=? WHERE worker_id=? AND status='active'").bind(new Date().toISOString(),id).run();
   await audit(e,"admin","worker_limits.update",id,b);
-  return json({updated:true,worker_id:id,limits:b,execution_enabled:false});
+  return json({updated:true,worker_id:id,limits:b,active_leases_released:!b.enabled,execution_enabled:false});
  }
  const bindingMatch=p.match(/^\/v1\/supervisor\/worker-node-bindings\/([\w.-]+)$/);
  if(m==="PUT"&&bindingMatch){
@@ -69,9 +71,13 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
  if(m==="DELETE"&&p.startsWith("/v1/supervisor/worker-node-bindings/")){
   const id=decodeURIComponent(p.slice("/v1/supervisor/worker-node-bindings/".length));
   if(!ID.test(id))return error("invalid worker_id",400);
-  const q=await e.DB.prepare("DELETE FROM supervisor_telemetry_bindings WHERE worker_id=?").bind(id).run();
+  const now=new Date().toISOString();
+  const q=await e.DB.batch([
+   e.DB.prepare("DELETE FROM supervisor_telemetry_bindings WHERE worker_id=?").bind(id),
+   e.DB.prepare("UPDATE supervisor_leases SET status='released',released_at=? WHERE worker_id=? AND status='active'").bind(now,id)
+  ]);
   await audit(e,"admin","telemetry_node.unbind",id,{});
-  return json({unbound:(q.meta.changes||0)>0,worker_id:id});
+  return json({unbound:(q[0]?.meta.changes||0)>0,active_leases_released:(q[1]?.meta.changes||0)>0,worker_id:id});
  }
  return error("not found",404)
 }
