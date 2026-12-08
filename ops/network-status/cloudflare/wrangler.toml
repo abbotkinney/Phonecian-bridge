@@ -1,0 +1,13 @@
+name = "phonecian-network-telemetry"
+main = "src/index.ts"
+compatibility_date = "2026-12-08"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "phonecian-network-telemetry"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "."
+
+[vars]
+# Set ALLOWED_ORIGIN to the exact HTTPS origin hosting the dashboard.
+ALLOWED_ORIGIN = "https://REPLACE-WITH-YOUR-DASHBOARD.onrender.com"
