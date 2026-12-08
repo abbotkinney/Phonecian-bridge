@@ -101,28 +101,41 @@ where
     listener.set_nonblocking(true)?;
     let mut served = 0usize;
     loop {
-        if should_stop() { return Ok(served); }
+        if should_stop() {
+            return Ok(served);
+        }
         match listener.accept() {
             Ok((mut stream, _)) => {
                 stream.set_read_timeout(Some(socket_timeout))?;
                 stream.set_write_timeout(Some(socket_timeout))?;
                 let result = (|| {
                     let request_len = read_length(&mut stream)?;
-                    if request_len != MAX_REQUEST_BYTES { return Err(IpAdapterError::InvalidFrame); }
+                    if request_len != MAX_REQUEST_BYTES {
+                        return Err(IpAdapterError::InvalidFrame);
+                    }
                     let mut bytes = [0u8; MAX_REQUEST_BYTES];
                     stream.read_exact(&mut bytes)?;
                     let request = AdvertisementRequest::decode(&bytes)?;
                     let body = provide(&request).ok_or(IpAdapterError::ResponseRejected)?;
-                    if body.is_empty() || body.len() > request.max_body_bytes as usize { return Err(IpAdapterError::InvalidFrame); }
-                    let packet = DiscoveryPacket::decode(&body).map_err(|_| IpAdapterError::ResponseRejected)?;
+                    if body.is_empty() || body.len() > request.max_body_bytes as usize {
+                        return Err(IpAdapterError::InvalidFrame);
+                    }
+                    let packet = DiscoveryPacket::decode(&body)
+                        .map_err(|_| IpAdapterError::ResponseRejected)?;
                     let ad = &packet.advertisement.advertisement;
-                    if ad.origin != request.origin || ad.sequence <= request.after_sequence { return Err(IpAdapterError::ResponseRejected); }
+                    if ad.origin != request.origin || ad.sequence <= request.after_sequence {
+                        return Err(IpAdapterError::ResponseRejected);
+                    }
                     write_frame(&mut stream, &body)?;
                     Ok(())
                 })();
-                if result.is_ok() { served += 1; }
+                if result.is_ok() {
+                    served += 1;
+                }
             }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(poll_interval),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(poll_interval)
+            }
             Err(error) => return Err(IpAdapterError::Io(error)),
         }
     }
@@ -305,7 +318,10 @@ mod tests {
 
     #[test]
     fn stoppable_listener_exits_cleanly_after_serving_peer() {
-        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
@@ -318,16 +334,27 @@ mod tests {
                 Duration::from_secs(2),
                 || server_stop.load(Ordering::SeqCst),
                 |_| Some(body.clone()),
-            ).unwrap()
+            )
+            .unwrap()
         });
         let file = replay_path();
         let mut replay = ReplayStore::open(&file, 4).unwrap();
         let request = AdvertisementRequest {
-            origin, after_sequence: 8, request_id: [8; 16], max_body_bytes: 1024,
+            origin,
+            after_sequence: 8,
+            request_id: [8; 16],
+            max_body_bytes: 1024,
         };
         let received = request_advertisement(
-            address, request, 0, || 1, 10, Duration::from_secs(2), &mut replay,
-        ).unwrap();
+            address,
+            request,
+            0,
+            || 1,
+            10,
+            Duration::from_secs(2),
+            &mut replay,
+        )
+        .unwrap();
         assert_eq!(received.advertisement.advertisement.sequence, 9);
         stop.store(true, Ordering::SeqCst);
         assert_eq!(server.join().unwrap(), 1);
