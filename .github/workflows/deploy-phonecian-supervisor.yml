@@ -16,6 +16,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PHONECIAN_D1_DATABASE_ID: ${{ secrets.PHONECIAN_D1_DATABASE_ID }}
+      PHONECIAN_SUPERVISOR_ADMIN_TOKEN: ${{ secrets.PHONECIAN_SUPERVISOR_ADMIN_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          [[ ${#PHONECIAN_SUPERVISOR_ADMIN_TOKEN} -ge 32 ]] || { echo "PHONECIAN_SUPERVISOR_ADMIN_TOKEN must be at least 32 characters"; exit 1; }
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "CLOUDFLARE_ACCOUNT_ID must be a 32-character hex account ID"; exit 1; }
           [[ "$PHONECIAN_D1_DATABASE_ID" =~ ^[a-f0-9-]{36}$ ]] || { echo "PHONECIAN_D1_DATABASE_ID must be a D1 UUID"; exit 1; }
           sed -i "s/REPLACE_WITH_YOUR_D1_DATABASE_ID/$PHONECIAN_D1_DATABASE_ID/" wrangler.toml
@@ -33,3 +35,6 @@ jobs:
         run: npx --yes wrangler@4 d1 execute phonecian-supervisor --remote --file schema.sql --config wrangler.toml
       - name: Deploy Worker
         run: npx --yes wrangler@4 deploy --config wrangler.toml
+      - name: Install admin token as a Worker secret
+        shell: bash
+        run: printf '%s' "$PHONECIAN_SUPERVISOR_ADMIN_TOKEN" | npx --yes wrangler@4 secret put PHONECIAN_SUPERVISOR_ADMIN_TOKEN --config wrangler.toml
