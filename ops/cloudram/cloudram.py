@@ -69,6 +69,10 @@ class ResultParser(HTMLParser):
             u=a.get("href","")
             if u.startswith("//"): u="https:"+u
             p=urllib.parse.urlparse(u)
+            # DuckDuckGo HTML wraps destinations in /l/?uddg=... links.
+            wrapped=urllib.parse.parse_qs(p.query).get("uddg",[])
+            if wrapped: u=urllib.parse.unquote(wrapped[0])
+            p=urllib.parse.urlparse(u)
             if p.scheme=="https" and p.hostname and "duckduckgo.com" not in p.hostname:
                 self.links.append((u,a.get("title","")))
 
