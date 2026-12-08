@@ -153,9 +153,14 @@ func (c *collector) receiveHeartbeat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "node registry is full")
 		return
 	}
+	previous, existed := c.nodes[hb.NodeID]
 	c.nodes[hb.NodeID] = record
 	if err := c.persistLocked(); err != nil {
-		delete(c.nodes, hb.NodeID)
+		if existed {
+			c.nodes[hb.NodeID] = previous
+		} else {
+			delete(c.nodes, hb.NodeID)
+		}
 		writeError(w, http.StatusInternalServerError, "could not persist heartbeat")
 		return
 	}
