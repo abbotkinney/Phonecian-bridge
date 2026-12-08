@@ -29,7 +29,7 @@
       "status": "code_only",
       "kind": "Rust coordination / simulation foundation",
       "branch": "main",
-      "evidence": "Private repository and main branch confirmed. README describes specification and simulation foundation, not a production network.",
+      "evidence": "Rust coordination/simulation foundation confirmed. Cross-project Go telemetry collector and Linux heartbeat agent are now implemented in ops/network-status/collector; not deployed or enrolled.",
       "last_verified": "2026-12-08"
     },
     {
@@ -180,14 +180,40 @@
       "ip": null,
       "ip_status": "not_applicable",
       "notes": "No Key Value instances returned by the connected Render workspace query."
+    },
+    {
+      "id": "phonecian-telemetry-collector",
+      "name": "Phonecian telemetry collector",
+      "project_id": "phonecian-bridge",
+      "provider": "not deployed",
+      "type": "http_collector",
+      "status": "code_only",
+      "url": null,
+      "ip": null,
+      "ip_status": "not_deployed",
+      "notes": "Go collector, authenticated heartbeat API, Linux agent, Dockerfile, and live dashboard integration merged to main. No service deployment or node enrollment yet."
+    },
+    {
+      "id": "phonecian-heartbeat-agent",
+      "name": "Phonecian Linux heartbeat agent",
+      "project_id": "phonecian-bridge",
+      "provider": "node-installed",
+      "type": "linux_agent",
+      "status": "code_only",
+      "url": null,
+      "ip": null,
+      "ip_status": "not_applicable",
+      "notes": "Built and tested in CI. No Oracle VPS, Android/Termux, or other machine has been enrolled."
     }
   ],
   "telemetry_gaps": [
-    "No node heartbeat endpoint or agent is registered yet.",
-    "No verified Oracle VPS inventory, public IP, private IP, or health response.",
-    "No application-level health checks for either static site.",
+    "Collector source is merged but no hosted collector service has been created or deployed.",
+    "No node bearer tokens or admin token have been provisioned; no machines are enrolled.",
+    "No verified Oracle VPS inventory, public IP, private IP, or host heartbeat.",
+    "No authenticated node heartbeat has been received by a running collector.",
+    "No provider API polling for Render, Oracle, or GitHub has been implemented.",
+    "No peer route graph, latency probes, or authenticated end-to-end delivery receipt.",
     "Render metric queries returned empty time series for request count, latency, and instance count.",
-    "No authenticated end-to-end test message with a receiver receipt has been recorded.",
     "No live provider test for IPFS, Pinata, Filebase, or cloud object storage."
   ],
   "safety": {
