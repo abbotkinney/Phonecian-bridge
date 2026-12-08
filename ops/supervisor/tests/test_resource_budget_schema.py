@@ -9,6 +9,7 @@ class ResourceBudgetSchemaTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA.read_text())
+        self.db.execute("INSERT INTO supervisor_resources(resource_id,kind,hard_cap_units,enabled,description,updated_at) VALUES('resource-a','compute',100,1,'test','now')")
 
     def tearDown(self):
         self.db.close()
