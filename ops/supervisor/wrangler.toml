@@ -6,3 +6,6 @@ compatibility_date = "2026-12-08"
 binding = "DB"
 database_name = "phonecian-supervisor"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[assets]
+directory = "./public"
