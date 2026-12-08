@@ -10,11 +10,7 @@ Run:
     python3 ops/cloudram/cloudram.py show
     python3 ops/cloudram/cloudram.py queries
 
-Call ops/cloudram/startup.sh from the host application's startup sequence.
-It is non-fatal: offline discovery does not prevent the application from starting.
-The current Rust workspace's bridge-sim is a simulator, not a production app
-launcher, so the hook is supplied but is not falsely claimed to be wired into
-a production lifecycle.
+CloudRAM is wired into the current Rust executable entry point (crates/bridge-sim/src/main.rs): it spawns ops/cloudram/startup.sh detached on each launch. The hook is non-fatal and single-instance guarded with flock where available. The current executable is bridge-sim, a simulator; a future production launcher must call the same hook when that launcher is introduced.
 
 Status:
 - candidate: not yet checked
