@@ -11,6 +11,7 @@ pub mod durable_discovery;
 pub mod evidence;
 pub mod inventory_protocol;
 pub mod inventory_session;
+pub mod ip_adapter;
 pub mod peer_exchange;
 pub mod replay_store;
 pub mod resource;
