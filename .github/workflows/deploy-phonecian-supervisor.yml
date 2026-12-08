@@ -1,0 +1,35 @@
+name: Deploy Phonecian Supervisor (free Cloudflare)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ops/supervisor
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PHONECIAN_D1_DATABASE_ID: ${{ secrets.PHONECIAN_D1_DATABASE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate deployment secrets and bind D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "CLOUDFLARE_ACCOUNT_ID must be a 32-character hex account ID"; exit 1; }
+          [[ "$PHONECIAN_D1_DATABASE_ID" =~ ^[a-f0-9-]{36}$ ]] || { echo "PHONECIAN_D1_DATABASE_ID must be a D1 UUID"; exit 1; }
+          sed -i "s/REPLACE_WITH_YOUR_D1_DATABASE_ID/$PHONECIAN_D1_DATABASE_ID/" wrangler.toml
+      - name: Apply idempotent D1 schema
+        run: npx --yes wrangler@4 d1 execute phonecian-supervisor --remote --file schema.sql --config wrangler.toml
+      - name: Deploy Worker
+        run: npx --yes wrangler@4 deploy --config wrangler.toml
