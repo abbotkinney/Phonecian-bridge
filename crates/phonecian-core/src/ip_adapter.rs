@@ -80,7 +80,6 @@ pub fn request_advertisement(
     Ok(transfer.accept_response(&body, current_tick(), replay)?)
 }
 
-
 /// Serve a bounded number of sequential connections on one persistent listener.
 /// Each connection still carries exactly one request and response. A malformed
 /// or disconnected peer is isolated; the listener remains available for the
@@ -115,8 +114,8 @@ where
             if body.is_empty() || body.len() > request.max_body_bytes as usize {
                 return Err(IpAdapterError::InvalidFrame);
             }
-            let packet = DiscoveryPacket::decode(&body)
-                .map_err(|_| IpAdapterError::ResponseRejected)?;
+            let packet =
+                DiscoveryPacket::decode(&body).map_err(|_| IpAdapterError::ResponseRejected)?;
             let ad = &packet.advertisement.advertisement;
             if ad.origin != request.origin || ad.sequence <= request.after_sequence {
                 return Err(IpAdapterError::ResponseRejected);
