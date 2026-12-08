@@ -304,6 +304,37 @@ mod tests {
     }
 
     #[test]
+    fn stoppable_listener_exits_cleanly_after_serving_peer() {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = Arc::clone(&stop);
+        let (origin, body) = signed_packet();
+        let server = thread::spawn(move || {
+            serve_until(
+                &listener,
+                Duration::from_millis(2),
+                Duration::from_secs(2),
+                || server_stop.load(Ordering::SeqCst),
+                |_| Some(body.clone()),
+            ).unwrap()
+        });
+        let file = replay_path();
+        let mut replay = ReplayStore::open(&file, 4).unwrap();
+        let request = AdvertisementRequest {
+            origin, after_sequence: 8, request_id: [8; 16], max_body_bytes: 1024,
+        };
+        let received = request_advertisement(
+            address, request, 0, || 1, 10, Duration::from_secs(2), &mut replay,
+        ).unwrap();
+        assert_eq!(received.advertisement.advertisement.sequence, 9);
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(server.join().unwrap(), 1);
+        let _ = fs::remove_file(file);
+    }
+
+    #[test]
     fn persistent_listener_serves_two_sequential_reconnecting_clients() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
