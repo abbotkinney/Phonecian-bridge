@@ -24,7 +24,7 @@ go build ./cmd/collector
 go build ./cmd/agent
 ```
 
-The agent currently targets Linux hosts with procfs (including typical Linux VPS hosts and Android/Termux environments with Go installed).
+The agent currently targets Linux hosts with procfs (including typical Linux VPS hosts and Android/Termux environments with Go installed). For ARM64 Linux hosts, cross-compile the agent with `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o agent-arm64 ./cmd/agent`.
 
 ## Configure collector
 
