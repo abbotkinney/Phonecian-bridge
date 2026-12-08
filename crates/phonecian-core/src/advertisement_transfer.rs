@@ -31,8 +31,8 @@ pub enum TransferError {
     TooManyBytes,
     WrongOrigin,
     NotNewer,
-    Exchange(ExchangeError),
-    ReplayStore(ReplayStoreError),
+    Exchange,
+    ReplayStore,
 }
 
 impl std::fmt::Display for TransferError {
@@ -43,12 +43,14 @@ impl std::fmt::Display for TransferError {
 impl std::error::Error for TransferError {}
 impl From<ExchangeError> for TransferError {
     fn from(value: ExchangeError) -> Self {
-        Self::Exchange(value)
+        let _ = value;
+        Self::Exchange
     }
 }
 impl From<ReplayStoreError> for TransferError {
     fn from(value: ReplayStoreError) -> Self {
-        Self::ReplayStore(value)
+        let _ = value;
+        Self::ReplayStore
     }
 }
 
@@ -287,7 +289,7 @@ mod tests {
         tampered[30] ^= 1;
         assert!(matches!(
             transfer.accept_response(&tampered, 1, &mut replay),
-            Err(TransferError::Exchange(_))
+            Err(TransferError::Exchange)
         ));
         let _ = fs::remove_file(file);
     }
