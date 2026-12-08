@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: phonecian-network-telemetry
+    runtime: docker
+    region: oregon
+    plan: 0.5c-512mb
+    dockerfilePath: ./ops/network-status/collector/Dockerfile
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PHONECIAN_ADMIN_TOKEN
+        generateValue: true
+      - key: PHONECIAN_NODE_TOKENS_JSON
+        value: "{}"
+      - key: PHONECIAN_STATE_FILE
+        value: /var/data/network-status.json
+    disk:
+      name: phonecian-network-status-data
+      mountPath: /var/data
+      sizeGB: 1
