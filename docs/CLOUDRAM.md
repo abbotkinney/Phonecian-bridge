@@ -1,6 +1,6 @@
 # CloudRAM — cloud resource discovery map
 
-**Status:** design and seed registry; not yet wired into application startup or a live discovery worker.  
+**Status:** runtime module, seed registry, startup hook, and simulator startup integration are present; no continuously running production worker or provider-specific API adapter is deployed.  
 **Purpose:** maintain a current map of usable compute, hosting, edge, and peer-network resources. CloudRAM is a discovery/evidence layer, not a scheduler or grant authority.
 
 ## Product rule
