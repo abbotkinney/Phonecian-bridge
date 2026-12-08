@@ -73,6 +73,8 @@ export default {async fetch(req:Request,env:Env):Promise<Response>{
   }
   const b=await body(req);
   if(!b||!Number.isSafeInteger(b.max_workers)||b.max_workers<0||b.max_workers>3||!Number.isSafeInteger(b.max_cpu_millicores)||b.max_cpu_millicores<0||b.max_cpu_millicores>250||!Number.isSafeInteger(b.max_memory_mb)||b.max_memory_mb<0||b.max_memory_mb>256||!Number.isSafeInteger(b.max_runtime_seconds_per_day)||b.max_runtime_seconds_per_day<0||b.max_runtime_seconds_per_day>900||typeof b.enabled!=="boolean")return withCors(err("policy exceeds hard limits or has invalid fields",400),cors(req,env));
+  const used=await env.DB.prepare("SELECT COUNT(*) AS workers,COALESCE(SUM(cpu_millicores),0) AS cpu,COALESCE(SUM(memory_mb),0) AS memory,COALESCE(SUM(max_runtime_seconds_per_day),0) AS runtime FROM worker_grants WHERE enabled=1").first<any>();
+  if((used?.workers||0)>b.max_workers||(used?.cpu||0)>b.max_cpu_millicores||(used?.memory||0)>b.max_memory_mb||(used?.runtime||0)>b.max_runtime_seconds_per_day)return withCors(err("new policy would undercut existing active grants; revoke or reduce grants first",409),cors(req,env));
   const now=new Date().toISOString();
   await env.DB.prepare("UPDATE supervisor_policy SET max_workers=?,max_cpu_millicores=?,max_memory_mb=?,max_runtime_seconds_per_day=?,enabled=?,updated_at=? WHERE id=1").bind(b.max_workers,b.max_cpu_millicores,b.max_memory_mb,b.max_runtime_seconds_per_day,b.enabled?1:0,now).run();
   return withCors(json({updated:true,policy:{...b,updated_at:now},execution_enabled:false}),cors(req,env));
@@ -85,6 +87,8 @@ export default {async fetch(req:Request,env:Env):Promise<Response>{
    const result=await env.DB.prepare("DELETE FROM worker_grants WHERE worker_id=?").bind(id).run();
    return withCors(json({removed:(result.meta.changes||0)>0,worker_id:id,execution_enabled:false}),cors(req,env));
   }
+  const enrolled=await env.DB.prepare("SELECT node_id FROM nodes WHERE node_id=?").bind(id).first();
+  if(!enrolled)return withCors(err("worker must be enrolled as a node before it can receive a grant",404),cors(req,env));
   const b=await body(req),caps=b?.capabilities;
   if(!b||typeof b.enabled!=="boolean"||!Number.isSafeInteger(b.cpu_millicores)||b.cpu_millicores<0||b.cpu_millicores>250||!Number.isSafeInteger(b.memory_mb)||b.memory_mb<0||b.memory_mb>256||!Number.isSafeInteger(b.max_runtime_seconds_per_day)||b.max_runtime_seconds_per_day<0||b.max_runtime_seconds_per_day>900||!Array.isArray(caps)||caps.length>4||caps.some((x:any)=>!["telemetry.read","artifact.read","health.report"].includes(x)))return withCors(err("invalid grant; only read/report capabilities and bounded resource values are allowed",400),cors(req,env));
   const policy=await env.DB.prepare("SELECT max_workers,max_cpu_millicores,max_memory_mb,max_runtime_seconds_per_day,enabled FROM supervisor_policy WHERE id=1").first<any>();
