@@ -55,7 +55,7 @@ Worker bearer:
 
 ## Important boundary
 
-A capability grant is an authorization record, not a magic connection to a database or cloud account. No real provider credentials are present in this implementation. A database connector, compute adapter, or energy/usage meter must be explicitly bound and separately authorized before the Supervisor can actually operate that resource. The Supervisor cannot discover, assume, or escalate permissions.
+A capability grant is an authorization record, not a magic connection to a database or cloud account. No real provider credentials are present in this implementation. A database connector, compute adapter, or energy/usage meter must be explicitly bound and separately authorized before the Supervisor can actually operate that resource. The Supervisor cannot discover, assume, or escalate permissions.\n\nThe hard caps govern cooperating workers that request and obey leases. They are not an OS/container CPU quota and cannot stop an unmodified process from consuming resources directly. Before connecting real resources, route access through a lease-checking adapter and do not hand raw credentials to worker processes. Platform-level CPU/memory limits must also be configured at the host/provider layer.
 
 ## Evidence
 
