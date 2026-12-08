@@ -5,6 +5,7 @@
 
 pub mod anti_entropy;
 pub mod authenticated_discovery;
+pub mod advertisement_transfer;
 pub mod discovery;
 pub mod durable_discovery;
 pub mod evidence;
