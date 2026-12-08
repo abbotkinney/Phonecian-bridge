@@ -42,7 +42,7 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
   await audit(e,"admin","resource_policy.update","global",b);
   return json({updated:true,policy:await e.DB.prepare("SELECT * FROM supervisor_resource_policy WHERE singleton=1").first(),execution_enabled:false});
  }
- const limitsMatch=p.match(/^\\/v1\\/supervisor\\/workers\\/([\\w.-]+)\\/limits$/);
+ const limitsMatch=p.match(/^\/v1\/supervisor\/workers\/([\w.-]+)\/limits$/);
  if(m==="PUT"&&limitsMatch){
   const id=limitsMatch[1],b=await body(r);
   if(!b||typeof b.enabled!=="boolean"||![b.cpu_millicores,b.memory_mb,b.max_runtime_seconds_per_day].every(Number.isInteger)||b.cpu_millicores<0||b.cpu_millicores>250||b.memory_mb<0||b.memory_mb>256||b.max_runtime_seconds_per_day<0||b.max_runtime_seconds_per_day>900)return error("invalid worker limits",400);
@@ -54,7 +54,7 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
   await audit(e,"admin","worker_limits.update",id,b);
   return json({updated:true,worker_id:id,limits:b,execution_enabled:false});
  }
- const bindingMatch=p.match(/^\\/v1\\/supervisor\\/worker-node-bindings\\/([\\w.-]+)$/);
+ const bindingMatch=p.match(/^\/v1\/supervisor\/worker-node-bindings\/([\w.-]+)$/);
  if(m==="PUT"&&bindingMatch){
   const id=bindingMatch[1],b=await body(r);
   if(!ID.test(b?.telemetry_node_id||""))return error("valid telemetry_node_id required",400);
