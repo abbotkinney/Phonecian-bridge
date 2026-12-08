@@ -17,7 +17,7 @@ function cors(req:Request,env:Env):Headers {
   if(origin && env.ALLOWED_ORIGIN && origin===env.ALLOWED_ORIGIN) h.set("access-control-allow-origin",origin);
   return h;
 }
-function withCors(res:Response,h:Headers):Response { const out=new Response(res.body,res); h.forEach((v,k)=>out.headers.set(k,v)); return out; }
+function withCors(res:Response,h:Headers):Response { const out=new Response(res.body,{status:res.status,statusText:res.statusText,headers:res.headers}); h.forEach((v,k)=>out.headers.set(k,v)); return out; }
 function bearer(req:Request):string { const v=req.headers.get("Authorization")||""; return v.startsWith("Bearer ")?v.slice(7):""; }
 function equal(a:string,b:string):boolean { const x=new TextEncoder().encode(a),y=new TextEncoder().encode(b); let d=x.length^y.length; for(let i=0;i<Math.max(x.length,y.length);i++) d|=(x[i]||0)^(y[i]||0); return d===0; }
 async function sha(s:string):Promise<string>{const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}
