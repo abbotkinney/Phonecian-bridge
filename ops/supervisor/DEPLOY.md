@@ -1,0 +1,39 @@
+# Zero-cost deployment: Phonecian Supervisor
+
+The Supervisor API is designed for Cloudflare Workers Free + D1 Free. No Render paid service, paid disk, or paid VPS is required. Cloudflare's free tier has usage ceilings; when a daily D1 limit is reached, queries can fail until the limit resets. Keep telemetry compact and do not treat the free tier as unlimited.
+
+## One-time Cloudflare setup
+
+1. Sign in to the Cloudflare dashboard and create a D1 database named `phonecian-supervisor`.
+2. Copy its database UUID from the D1 database details page.
+3. Create a Cloudflare API token with the minimum account permissions needed to edit Workers Scripts and D1. Restrict it to the intended account.
+4. Copy the Cloudflare account ID from the account overview.
+
+## Add GitHub Actions secrets
+
+In this repository, open Settings → Secrets and variables → Actions and add:
+
+- `CLOUDFLARE_API_TOKEN`: the scoped Cloudflare API token.
+- `CLOUDFLARE_ACCOUNT_ID`: the 32-character Cloudflare account ID.
+- `PHONECIAN_D1_DATABASE_ID`: the D1 database UUID.
+
+Do not put these values in source code, issues, chat, or commit history.
+
+## Deploy
+
+Open Actions → **Deploy Phonecian Supervisor (free Cloudflare)** → Run workflow. The workflow validates the IDs, binds the D1 database, applies the idempotent schema, and deploys the Worker.
+
+After it completes, open the Worker URL and verify `GET /healthz` returns JSON with `status: "ok"`. This proves the Worker responds; it does not yet prove any worker machines are enrolled or that a real resource adapter is connected.
+
+## Admin token and browser dashboard
+
+Set `PHONECIAN_SUPERVISOR_ADMIN_TOKEN` as a Worker secret in Cloudflare. Generate a random secret of at least 32 characters and keep it private. Set `ALLOWED_ORIGIN` to the exact HTTPS origin serving the operator dashboard. The dashboard currently lives at `ops/supervisor/index.html`; serve it from a trusted HTTPS static host (for example a free static-site host) and set that exact origin. Do not use a wildcard origin.
+
+The API is deny-by-default. Register a worker, register a resource, then issue the exact scope grant before the worker can acquire a lease. Worker tokens are displayed once and only their hashes are stored.
+
+## What is and is not enforced
+
+- D1 enforces active-worker, per-project, resource-capacity, daily energy-credit, per-worker energy-credit, scope, and lease-duration limits for workers that use the lease API.
+- Energy credits are estimates, not measured joules or kWh.
+- Grants are metadata until a real database/compute/storage adapter checks leases before allowing access.
+- These API-level leases are not operating-system CPU or memory quotas. Configure provider/host resource limits separately.
