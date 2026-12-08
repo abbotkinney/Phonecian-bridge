@@ -257,6 +257,69 @@ mod tests {
     }
 
     #[test]
+    fn persistent_listener_serves_two_sequential_reconnecting_clients() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            serve_connections(&listener, 2, Duration::from_secs(2), |request| {
+                let next = request.after_sequence + 1;
+                let key = SigningKey::from_bytes(&[17; 32]);
+                let origin = node_key_from_public_key(&key.verifying_key().to_bytes());
+                if origin != request.origin { return None; }
+                let advertisement = DiscoveryAdvertisement {
+                    origin, sequence: next, lease_ticks: 100,
+                    services: vec![ServiceHint { service_id: 3, capacity_class: 2 }],
+                };
+                let packet = DiscoveryPacket {
+                    advertisement: SignedAdvertisement::sign(advertisement, &key).ok()?,
+                    hops_remaining: 1,
+                };
+                Some(packet.encode().ok()?.to_vec())
+            }).unwrap()
+        });
+        let (origin, _) = signed_packet();
+        let file = replay_path();
+        let mut replay = ReplayStore::open(&file, 4).unwrap();
+        for expected in [9u64, 10u64] {
+            let request = AdvertisementRequest {
+                origin, after_sequence: expected - 1,
+                request_id: [expected as u8; 16], max_body_bytes: 1024,
+            };
+            let received = request_advertisement(
+                address, request, expected, || expected + 1, 50,
+                Duration::from_secs(2), &mut replay,
+            ).unwrap();
+            assert_eq!(received.advertisement.advertisement.sequence, expected);
+            assert_eq!(replay.highest(&origin), Some(expected));
+        }
+        assert_eq!(server.join().unwrap(), 2);
+        let _ = fs::remove_file(file);
+    }
+
+    #[test]
+    fn disconnected_client_does_not_stop_persistent_listener() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (origin, body) = signed_packet();
+        let server = thread::spawn(move || {
+            serve_connections(&listener, 2, Duration::from_secs(2), |_| Some(body)).unwrap()
+        });
+        let dropped = TcpStream::connect(address).unwrap();
+        drop(dropped);
+        let file = replay_path();
+        let mut replay = ReplayStore::open(&file, 4).unwrap();
+        let request = AdvertisementRequest {
+            origin, after_sequence: 8, request_id: [7; 16], max_body_bytes: 1024,
+        };
+        let received = request_advertisement(
+            address, request, 0, || 1, 10, Duration::from_secs(2), &mut replay,
+        ).unwrap();
+        assert_eq!(received.advertisement.advertisement.sequence, 9);
+        assert_eq!(server.join().unwrap(), 1);
+        let _ = fs::remove_file(file);
+    }
+
+    #[test]
     fn server_rejects_response_for_wrong_origin() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
