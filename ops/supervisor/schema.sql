@@ -148,15 +148,15 @@ BEGIN
   SELECT CASE WHEN (SELECT COUNT(*) FROM supervisor_worker_limits WHERE enabled=1)>(SELECT max_workers FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'worker count budget exceeded') END;
   SELECT CASE WHEN (SELECT COALESCE(SUM(cpu_millicores),0) FROM supervisor_worker_limits WHERE enabled=1)>(SELECT max_cpu_millicores FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'CPU budget exceeded') END;
   SELECT CASE WHEN (SELECT COALESCE(SUM(memory_mb),0) FROM supervisor_worker_limits WHERE enabled=1)>(SELECT max_memory_mb FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'memory budget exceeded') END;
-  SELECT CASE WHEN (SELECT COALESCE(SUM(reserved_seconds),0) FROM supervisor_runtime_ledger WHERE runtime_day=date(NEW.created_at)) + CAST((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400 AS INTEGER) > (SELECT max_runtime_seconds_per_day FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'daily runtime budget exceeded') END;
-  SELECT CASE WHEN (SELECT COALESCE(SUM(reserved_seconds),0) FROM supervisor_runtime_ledger WHERE runtime_day=date(NEW.created_at) AND worker_id=NEW.worker_id) + CAST((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400 AS INTEGER) > (SELECT max_runtime_seconds_per_day FROM supervisor_worker_limits WHERE worker_id=NEW.worker_id) THEN RAISE(ABORT,'worker daily runtime budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(reserved_seconds),0) FROM supervisor_runtime_ledger WHERE runtime_day=date(NEW.created_at)) + ROUND((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400) > (SELECT max_runtime_seconds_per_day FROM supervisor_resource_policy WHERE singleton=1) THEN RAISE(ABORT,'daily runtime budget exceeded') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(reserved_seconds),0) FROM supervisor_runtime_ledger WHERE runtime_day=date(NEW.created_at) AND worker_id=NEW.worker_id) + ROUND((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400) > (SELECT max_runtime_seconds_per_day FROM supervisor_worker_limits WHERE worker_id=NEW.worker_id) THEN RAISE(ABORT,'worker daily runtime budget exceeded') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS supervisor_lease_runtime_record
 AFTER INSERT ON supervisor_leases WHEN (SELECT enabled FROM supervisor_resource_policy WHERE singleton=1)=1
 BEGIN
   INSERT INTO supervisor_runtime_ledger(lease_id,worker_id,runtime_day,reserved_seconds,recorded_at)
-  VALUES(NEW.lease_id,NEW.worker_id,date(NEW.created_at),MAX(1,CAST((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400 AS INTEGER)),NEW.created_at);
+  VALUES(NEW.lease_id,NEW.worker_id,date(NEW.created_at),MAX(1,ROUND((julianday(NEW.expires_at)-julianday(NEW.created_at))*86400)),NEW.created_at);
 END;
 
 
