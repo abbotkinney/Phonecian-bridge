@@ -32,9 +32,12 @@ The deploy workflow installs `PHONECIAN_SUPERVISOR_ADMIN_TOKEN` as a Worker secr
 
 The API is deny-by-default. Register a worker, register a resource, then issue the exact scope grant before the worker can acquire a lease. Worker tokens are displayed once and only their hashes are stored.
 
+The additive resource envelope is installed by the same idempotent `schema.sql`. It defaults to disabled. To activate it: register the canonical worker; bind its already-enrolled telemetry node ID with `PUT /v1/supervisor/worker-node-bindings/{worker_id}`; assign bounded per-worker limits with `PUT /v1/supervisor/workers/{worker_id}/limits`; then explicitly enable the global policy with `PUT /v1/supervisor/resource-policy`. The API and D1 triggers reject leases that lack an enabled limit record and telemetry binding while this envelope is active. A binding is operator-attested and does not prove a fresh heartbeat.
+
 ## What is and is not enforced
 
 - D1 enforces active-worker, per-project, resource-capacity, daily energy-credit, per-worker energy-credit, scope, and lease-duration limits for workers that use the lease API.
 - Energy credits are estimates, not measured joules or kWh.
 - Grants are metadata until a real database/compute/storage adapter checks leases before allowing access.
-- These API-level leases are not operating-system CPU or memory quotas. Configure provider/host resource limits separately.
+- CPU/memory values are aggregate scheduling ceilings only. They are not operating-system CPU or memory quotas. Configure provider/host resource limits separately.
+- Daily runtime is reserved by requested lease TTL at admission, not measured actual runtime; early release does not refund the reservation.
