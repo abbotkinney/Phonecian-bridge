@@ -7,6 +7,24 @@ This Worker replaces the always-on collector host and local JSON disk with Cloud
 - `schema.sql`: D1 schema.
 - `wrangler.toml`: Worker/D1 binding template.
 
+## Repeatable GitHub Actions deployment (recommended)
+
+A guarded manual deployment workflow is available at `.github/workflows/deploy-phonecian-telemetry.yml`. It does not run on pushes and will not deploy until the required GitHub Actions repository secrets are configured.
+
+Configure these secrets in the private repository's Settings → Secrets and variables → Actions:
+
+- `CLOUDFLARE_API_TOKEN`: scoped to the intended account with Workers Scripts edit and D1 edit permissions.
+- `CLOUDFLARE_ACCOUNT_ID`: the 32-character Cloudflare account ID.
+- `PHONECIAN_TELEMETRY_D1_DATABASE_ID`: UUID of the D1 database named `phonecian-network-telemetry`.
+- `PHONECIAN_ADMIN_TOKEN`: randomly generated secret of at least 32 characters. Keep it out of Git and chat.
+- `PHONECIAN_TELEMETRY_DASHBOARD_ORIGIN`: exact HTTPS origin of the dashboard, with no path or trailing slash.
+
+Create the D1 database once in Cloudflare (or via Wrangler), then save its database ID as the repository secret. The workflow validates the inputs, configures the local Wrangler file only inside the ephemeral GitHub runner, runs strict TypeScript checks and a Wrangler dry run, applies the idempotent schema remotely, deploys the Worker, and installs the admin token as a Worker secret. It does not print secrets or commit account-specific configuration. It does not enroll any machine.
+
+Run it manually from GitHub → Actions → **Deploy Phonecian network telemetry (free Cloudflare)** → Run workflow. Do not enable billing upgrades; the workflow is designed for the free plan and will fail closed if required secrets are absent.
+
+After deployment, verify `GET https://YOUR-WORKER.workers.dev/healthz`. Then use the status dashboard with the Worker origin and admin token to enroll the first node. The enrollment response contains a one-time node token; deliver it to the intended machine through a secure channel, not a public issue, commit, or chat transcript. A node is not live until its authenticated heartbeat appears as fresh in the dashboard.
+
 ## Deploy from Cloudflare dashboard (no local CLI required)
 
 1. Create a D1 database named `phonecian-network-telemetry`.
