@@ -24,3 +24,5 @@ jobs:
       - run: python -m py_compile ops/cloudram/cloudram.py ops/cloudram/test_cloudram.py
       - working-directory: ops/cloudram
         run: python -m unittest -v
+      - name: Rust workspace tests
+        run: cargo test --workspace
