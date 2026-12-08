@@ -101,3 +101,27 @@ Existing binary formats are distinct and should remain distinct: `PHNX` discover
 - No silent reinterpretation of resource-budget bits or table versions.
 - No claim of live status from source code, CI, or a deployment event alone.
 - New behavior must be additive, versioned, testable, and reversible.
+
+
+## 6. Reconciliation update — 2026-12-08 (after PR #21)
+
+This section supersedes the point-in-time branch and PR status in section 3 where they conflict. Earlier sections remain as the historical audit record.
+
+- **PR #16 — Cloudflare telemetry backend:** merged to `main` as `9241dafcf1af668e0b8fa8cb19a82b74d7063f78`. The latest head `f24e8a8890fb6f5f119c673a3059f86bc50b164b` had successful Rust CI, Cloudflare Worker CI, and Go telemetry CI. This is a source merge only; no Cloudflare Worker or D1 database deployment is implied.
+- **PR #18 — fail-closed Supervisor resource budgets:** retained open as a draft. It remains stacked on the pre-merge PR #16 head and must not be merged as-is. Its separate `supervisor_policy` / `worker_grants` model is not canonical.
+- **PR #19 — free Cloudflare Supervisor deployment workflow:** merged. Deployment remains manual-dispatch only and requires operator-provided Cloudflare and GitHub secrets. No deployment was triggered by the merge.
+- **PR #20 — this continuity audit:** merged.
+- **PR #21 — canonical control-plane integration contract:** merged.
+- **Canonical Supervisor:** `ops/supervisor/` on `main`. It remains the sole policy/lease authority. Preserve its worker, project, resource, exact-scope grant, expiring lease, energy-credit, and audit model.
+
+### Reconciliation decisions
+
+1. Treat the Cloudflare Worker under `ops/network-status/cloudflare/` as an additional backend for the existing telemetry contract. Keep the Go collector as the local/offline reference implementation.
+2. Do not merge PR #18's parallel grant tables or supervisor endpoints. Port only its useful bounded CPU, memory, daily-runtime, and read/report capability constraints into the canonical `ops/supervisor/` model with additive schema changes and explicit tests.
+3. Add an explicit mapping between authenticated telemetry node IDs and canonical Supervisor worker IDs. Enrollment alone must not create a worker grant or authorize execution.
+4. Keep worker execution disabled until lease-checking adapters and host-level resource enforcement are separately implemented and verified.
+5. Treat the merge of PR #16 as code integration only. Current deployment, node enrollment, authenticated heartbeat, public IP, and live machine status remain unverified.
+
+### Canonical next implementation
+
+Create one additive Supervisor integration change on top of current `main`: telemetry-node-to-worker mapping, conservative resource ceilings, and read/report-only scope support. Keep PR #18 as a draft reference until the port is reviewed and its unique constraints are covered by tests. Do not create a second Supervisor service, second policy ledger, or new wire format.
