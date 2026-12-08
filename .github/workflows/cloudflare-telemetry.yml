@@ -5,7 +5,7 @@ on:
       - "ops/network-status/cloudflare/**"
       - ".github/workflows/cloudflare-telemetry.yml"
   push:
-    branches: [main]
+    branches: ["**"]
     paths:
       - "ops/network-status/cloudflare/**"
       - ".github/workflows/cloudflare-telemetry.yml"
