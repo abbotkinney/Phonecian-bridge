@@ -4,7 +4,7 @@ This Worker replaces the always-on collector host and local JSON disk with Cloud
 
 ## Files
 - `src/index.ts`: HTTPS API, admin enrollment/revocation, authenticated heartbeats, admin snapshot.
-- `schema.sql`: D1 schema.
+- `schema.sql`: D1 schema, including Supervisor policy and worker grants.
 - `wrangler.toml`: Worker/D1 binding template.
 
 ## Deploy from Cloudflare dashboard (no local CLI required)
@@ -44,3 +44,14 @@ Configure the status board's collector base URL to the Worker origin. Keep the a
 - This implementation does not yet implement provider API inventory, independent host attestation, route probes, or end-to-end delivery receipts.
 - Cloudflare free-tier quotas and service terms can change. Monitor Worker/D1 usage; requests that exceed free quotas may be limited or require a plan change. No paid upgrade is assumed or authorized.
 \n## Free plan boundaries\n\nThe Worker Free plan currently allows 100,000 requests per day and a 10 ms CPU budget per request. D1 Free includes 500 MB per database and 5 GB total account storage, with daily row-read/write limits. Exceeding free D1 daily query limits pauses queries until reset; stored data is not deleted. Do not enable a paid plan or billing upgrade for this project. Keep an eye on usage in the Cloudflare dashboard. The recommended five-minute agent interval and 60-second dashboard polling are deliberately conservative; faster intervals or many dashboard viewers consume the free quota more quickly.\n
+## Oscar Supervisor v1
+
+The Supervisor policy is disabled by default. Initial hard ceilings are 3 workers, 250 millicores total CPU, 256 MB total memory, and 900 seconds of worker runtime per day. These are ceilings, not automatic allocations. Every worker grant is disabled unless explicitly enabled by an admin. The API only records resource grants and read/report capabilities; **it does not dispatch commands, execute jobs, or remotely control machines**.
+
+Admin endpoints:
+- `GET /v1/admin/supervisor/policy`: read global policy and worker grants.
+- `PUT /v1/admin/supervisor/policy`: set global ceilings within hard limits and enable/disable the policy.
+- `PUT /v1/admin/supervisor/workers/{worker_id}`: create/update a bounded worker grant. Allowed capabilities: `telemetry.read`, `artifact.read`, `health.report`.
+- `DELETE /v1/admin/supervisor/workers/{worker_id}`: remove a grant.
+
+All endpoints require the admin bearer token. A grant exceeding the remaining global budget is rejected. Execution stays disabled by design until a separately reviewed executor and local enforcement mechanism exist. No resource is reserved or consumed by a grant record alone.
