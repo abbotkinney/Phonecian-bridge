@@ -23,4 +23,5 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - run: npm run typecheck\n      - name: Test additive D1 resource-budget schema\n        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - run: npm run typecheck
+      - name: Test additive D1 resource-budget schema\n        run: python -m unittest discover -s tests -p 'test_*.py' -v
