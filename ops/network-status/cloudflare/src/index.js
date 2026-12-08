@@ -1,5 +1,5 @@
 const ID=/^[a-zA-Z0-9._-]{1,64}$/;
-const FRESH=90, MAX_BODY=8192, MAX_NODES=256;
+const FRESH=600, MAX_BODY=8192, MAX_NODES=256;
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const err=(message,status)=>json({error:message},status);
 function cors(req,env) {
