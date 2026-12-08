@@ -46,11 +46,14 @@ pub fn request_advertisement(
     address: SocketAddr,
     request: AdvertisementRequest,
     now_tick: u64,
+    current_tick: impl Fn() -> u64,
     timeout_ticks: u64,
     socket_timeout: Duration,
     replay: &mut ReplayStore,
 ) -> Result<DiscoveryPacket, IpAdapterError> {
     let request_bytes = request.encode()?;
+    let mut transfer = AdvertisementTransfer::new(request, now_tick, timeout_ticks)?;
+    let started = std::time::Instant::now();
     let mut stream = TcpStream::connect_timeout(&address, socket_timeout)?;
     stream.set_read_timeout(Some(socket_timeout))?;
     stream.set_write_timeout(Some(socket_timeout))?;
@@ -64,8 +67,10 @@ pub fn request_advertisement(
     let mut body = vec![0u8; response_len];
     stream.read_exact(&mut body)?;
 
-    let mut transfer = AdvertisementTransfer::new(request, now_tick, timeout_ticks)?;
-    Ok(transfer.accept_response(&body, now_tick, replay)?)
+    if started.elapsed() > socket_timeout {
+        return Err(IpAdapterError::Io(io::Error::new(io::ErrorKind::TimedOut, "exchange deadline exceeded")));
+    }
+    Ok(transfer.accept_response(&body, current_tick(), replay)?)
 }
 
 /// Server-side single-connection handler. The callback chooses a response for
@@ -171,7 +176,7 @@ mod tests {
             max_body_bytes: 1024,
         };
         let received = request_advertisement(
-            address, request, 10, 50, Duration::from_secs(2), &mut replay,
+            address, request, 10, || 11, 50, Duration::from_secs(2), &mut replay,
         ).unwrap();
         assert_eq!(received.advertisement.advertisement.sequence, 9);
         assert_eq!(replay.highest(&origin), Some(9));
@@ -196,7 +201,7 @@ mod tests {
             max_body_bytes: 1024,
         };
         assert!(request_advertisement(
-            address, request, 0, 10, Duration::from_secs(2), &mut replay,
+            address, request, 0, || 1, 10, Duration::from_secs(2), &mut replay,
         ).is_err());
         assert!(server.join().unwrap().is_err());
         let _ = fs::remove_file(file);
