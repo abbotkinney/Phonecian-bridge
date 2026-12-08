@@ -34,10 +34,14 @@ impl std::fmt::Display for IpAdapterError {
 }
 impl std::error::Error for IpAdapterError {}
 impl From<io::Error> for IpAdapterError {
-    fn from(value: io::Error) -> Self { Self::Io(value) }
+    fn from(value: io::Error) -> Self {
+        Self::Io(value)
+    }
 }
 impl From<TransferError> for IpAdapterError {
-    fn from(value: TransferError) -> Self { Self::Transfer(value) }
+    fn from(value: TransferError) -> Self {
+        Self::Transfer(value)
+    }
 }
 
 /// Client-side one-shot TCP exchange. All reads/writes have socket timeouts;
@@ -68,7 +72,10 @@ pub fn request_advertisement(
     stream.read_exact(&mut body)?;
 
     if started.elapsed() > socket_timeout {
-        return Err(IpAdapterError::Io(io::Error::new(io::ErrorKind::TimedOut, "exchange deadline exceeded")));
+        return Err(IpAdapterError::Io(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "exchange deadline exceeded",
+        )));
     }
     Ok(transfer.accept_response(&body, current_tick(), replay)?)
 }
@@ -138,7 +145,10 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn replay_path() -> std::path::PathBuf {
-        let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("phonecian-ip-{n}.bin"))
     }
 
@@ -149,7 +159,10 @@ mod tests {
             origin,
             sequence: 9,
             lease_ticks: 100,
-            services: vec![ServiceHint { service_id: 3, capacity_class: 2 }],
+            services: vec![ServiceHint {
+                service_id: 3,
+                capacity_class: 2,
+            }],
         };
         let packet = DiscoveryPacket {
             advertisement: SignedAdvertisement::sign(advertisement, &key).unwrap(),
@@ -176,8 +189,15 @@ mod tests {
             max_body_bytes: 1024,
         };
         let received = request_advertisement(
-            address, request, 10, || 11, 50, Duration::from_secs(2), &mut replay,
-        ).unwrap();
+            address,
+            request,
+            10,
+            || 11,
+            50,
+            Duration::from_secs(2),
+            &mut replay,
+        )
+        .unwrap();
         assert_eq!(received.advertisement.advertisement.sequence, 9);
         assert_eq!(replay.highest(&origin), Some(9));
         server.join().unwrap();
@@ -189,9 +209,8 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (_, body) = signed_packet();
-        let server = thread::spawn(move || {
-            serve_one(&listener, Duration::from_secs(2), |_| Some(body))
-        });
+        let server =
+            thread::spawn(move || serve_one(&listener, Duration::from_secs(2), |_| Some(body)));
         let file = replay_path();
         let mut replay = ReplayStore::open(&file, 4).unwrap();
         let request = AdvertisementRequest {
@@ -201,8 +220,15 @@ mod tests {
             max_body_bytes: 1024,
         };
         assert!(request_advertisement(
-            address, request, 0, || 1, 10, Duration::from_secs(2), &mut replay,
-        ).is_err());
+            address,
+            request,
+            0,
+            || 1,
+            10,
+            Duration::from_secs(2),
+            &mut replay,
+        )
+        .is_err());
         assert!(server.join().unwrap().is_err());
         let _ = fs::remove_file(file);
     }
