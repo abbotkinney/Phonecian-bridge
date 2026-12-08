@@ -80,6 +80,59 @@ pub fn request_advertisement(
     Ok(transfer.accept_response(&body, current_tick(), replay)?)
 }
 
+
+/// Serve a bounded number of sequential connections on one persistent listener.
+/// Each connection still carries exactly one request and response. A malformed
+/// or disconnected peer is isolated; the listener remains available for the
+/// next connection. The caller controls lifetime by choosing max_connections.
+pub fn serve_connections<F>(
+    listener: &TcpListener,
+    max_connections: usize,
+    socket_timeout: Duration,
+    mut provide: F,
+) -> Result<usize, IpAdapterError>
+where
+    F: FnMut(&AdvertisementRequest) -> Option<Vec<u8>>,
+{
+    let mut accepted = 0usize;
+    let mut served = 0usize;
+    while accepted < max_connections {
+        // Accept separately so listener failures are not confused with peer errors.
+        let (mut stream, _) = listener.accept()?;
+        accepted += 1;
+        stream.set_read_timeout(Some(socket_timeout))?;
+        stream.set_write_timeout(Some(socket_timeout))?;
+
+        let result = (|| {
+            let request_len = read_length(&mut stream)?;
+            if request_len != MAX_REQUEST_BYTES {
+                return Err(IpAdapterError::InvalidFrame);
+            }
+            let mut bytes = [0u8; MAX_REQUEST_BYTES];
+            stream.read_exact(&mut bytes)?;
+            let request = AdvertisementRequest::decode(&bytes)?;
+            let body = provide(&request).ok_or(IpAdapterError::ResponseRejected)?;
+            if body.is_empty() || body.len() > request.max_body_bytes as usize {
+                return Err(IpAdapterError::InvalidFrame);
+            }
+            let packet = DiscoveryPacket::decode(&body)
+                .map_err(|_| IpAdapterError::ResponseRejected)?;
+            let ad = &packet.advertisement.advertisement;
+            if ad.origin != request.origin || ad.sequence <= request.after_sequence {
+                return Err(IpAdapterError::ResponseRejected);
+            }
+            write_frame(&mut stream, &body)?;
+            Ok(())
+        })();
+        if result.is_ok() {
+            served += 1;
+        }
+        // Per-peer failures are isolated; continue accepting until the configured
+        // connection budget is consumed. The return count reports successful peers.
+    }
+    Ok(served)
+}
+
 /// Server-side single-connection handler. The callback chooses a response for
 /// the decoded request; the adapter independently validates its signature,
 /// origin, sequence floor, and size before sending it.
