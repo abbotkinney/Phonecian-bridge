@@ -27,7 +27,7 @@ After it completes, open the Worker URL and verify `GET /healthz` returns JSON w
 
 ## Admin token and browser dashboard
 
-Set `PHONECIAN_SUPERVISOR_ADMIN_TOKEN` as a Worker secret in Cloudflare. Generate a random secret of at least 32 characters and keep it private. Set `ALLOWED_ORIGIN` to the exact HTTPS origin serving the operator dashboard. The dashboard currently lives at `ops/supervisor/index.html`; serve it from a trusted HTTPS static host (for example a free static-site host) and set that exact origin. Do not use a wildcard origin.
+Set `PHONECIAN_SUPERVISOR_ADMIN_TOKEN` as a Worker secret in Cloudflare. Generate a random secret of at least 32 characters and keep it private. The operator dashboard is bundled as a static asset at the Worker's root (`/`), so it uses the same HTTPS origin as the API and does not need cross-origin access. Open the Worker URL after deployment. The admin token stays in the page's memory only; do not save it in browser storage.
 
 The API is deny-by-default. Register a worker, register a resource, then issue the exact scope grant before the worker can acquire a lease. Worker tokens are displayed once and only their hashes are stored.
 
