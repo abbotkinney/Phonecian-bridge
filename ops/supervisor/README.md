@@ -25,7 +25,13 @@ The Supervisor is the only control plane allowed to issue worker leases and reco
 
 These are conservative starting defaults, not physical energy measurements. The operator may tighten them. Raising a cap requires an explicit admin policy change and must never happen automatically in response to worker demand.
 
-## Additive Oscar resource envelope\n\nThe existing worker, grant, lease, energy-ledger, and audit tables remain the sole authority. `schema.sql` adds idempotent tables for a conservative resource envelope and an explicit telemetry-node-to-worker binding; it does not create a second grant ledger. The envelope defaults to **disabled** so existing lease behavior is unchanged until an operator explicitly enables it. Its hard ceilings are 3 workers, 250 aggregate millicores, 256 MB aggregate memory, and 900 reserved runtime seconds per UTC day. Each enabled worker must have an explicit limit record and a unique telemetry-node binding before it can acquire a lease while the envelope is enabled. Runtime is reserved at lease issuance and is not refunded on early release; it is a conservative scheduling budget, not measured CPU time.\n\nRead/report scopes `telemetry:read`, `artifact:read`, and `health:report` are accepted as exact grant scopes. They do not authorize execution.\n\n## Deploy
+## Additive Oscar resource envelope
+
+The existing worker, grant, lease, energy-ledger, and audit tables remain the sole authority. `schema.sql` adds idempotent tables for a conservative resource envelope and an explicit telemetry-node-to-worker binding; it does not create a second grant ledger. The envelope defaults to **disabled** so existing lease behavior is unchanged until an operator explicitly enables it. Its hard ceilings are 3 workers, 250 aggregate millicores, 256 MB aggregate memory, and 900 reserved runtime seconds per UTC day. Each enabled worker must have an explicit limit record and a unique telemetry-node binding before it can acquire a lease while the envelope is enabled. Runtime is reserved at lease issuance and is not refunded on early release; it is a conservative scheduling budget, not measured CPU time.
+
+Read/report scopes `telemetry:read`, `artifact:read`, and `health:report` are accepted as exact grant scopes. They do not authorize execution.
+
+## Deploy
 
 This is a Cloudflare Worker + D1 control plane, designed for the free tier. It does not require Render paid compute or a persistent disk.
 
@@ -40,7 +46,10 @@ This is a Cloudflare Worker + D1 control plane, designed for the free tier. It d
 ## API
 
 Admin bearer:
-- `GET /v1/supervisor/resource-policy` and `PUT /v1/supervisor/resource-policy` — inspect or explicitly enable/update the additional hard resource envelope (limits cannot exceed 3 / 250 millicores / 256 MB / 900 seconds per day).\n- `PUT /v1/supervisor/workers/{worker_id}/limits` — assign that registered worker's bounded CPU, memory, and daily runtime allocation.\n- `PUT /v1/supervisor/worker-node-bindings/{worker_id}` — bind one enrolled telemetry node ID to one canonical Supervisor worker; this is an operator-attested mapping, not proof of live identity. `DELETE` the same path to unbind.\n- `GET /v1/supervisor/policy`
+- `GET /v1/supervisor/resource-policy` and `PUT /v1/supervisor/resource-policy` — inspect or explicitly enable/update the additional hard resource envelope (limits cannot exceed 3 / 250 millicores / 256 MB / 900 seconds per day).
+- `PUT /v1/supervisor/workers/{worker_id}/limits` — assign that registered worker's bounded CPU, memory, and daily runtime allocation.
+- `PUT /v1/supervisor/worker-node-bindings/{worker_id}` — bind one enrolled telemetry node ID to one canonical Supervisor worker; this is an operator-attested mapping, not proof of live identity. `DELETE` the same path to unbind.
+- `GET /v1/supervisor/policy`
 - `PUT /v1/supervisor/policy` — complete policy replacement; all caps are validated.
 - `POST /v1/supervisor/workers` — register or rotate a worker token; returned once.
 - `POST /v1/supervisor/resources` — register/update a resource and capacity cap.
