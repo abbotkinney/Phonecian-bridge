@@ -58,3 +58,12 @@ BEGIN
   SELECT CASE WHEN (SELECT COALESCE(SUM(memory_mb),0) FROM worker_grants WHERE enabled=1 AND worker_id<>OLD.worker_id)+NEW.memory_mb>(SELECT max_memory_mb FROM supervisor_policy WHERE id=1) THEN RAISE(ABORT,'memory budget exceeded') END;
   SELECT CASE WHEN (SELECT COALESCE(SUM(max_runtime_seconds_per_day),0) FROM worker_grants WHERE enabled=1 AND worker_id<>OLD.worker_id)+NEW.max_runtime_seconds_per_day>(SELECT max_runtime_seconds_per_day FROM supervisor_policy WHERE id=1) THEN RAISE(ABORT,'runtime budget exceeded') END;
 END;
+
+CREATE TRIGGER IF NOT EXISTS supervisor_policy_budget_update
+BEFORE UPDATE ON supervisor_policy WHEN NEW.enabled=1
+BEGIN
+  SELECT CASE WHEN (SELECT COUNT(*) FROM worker_grants WHERE enabled=1)>NEW.max_workers THEN RAISE(ABORT,'existing worker grants exceed new worker cap') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(cpu_millicores),0) FROM worker_grants WHERE enabled=1)>NEW.max_cpu_millicores THEN RAISE(ABORT,'existing worker grants exceed new CPU cap') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(memory_mb),0) FROM worker_grants WHERE enabled=1)>NEW.max_memory_mb THEN RAISE(ABORT,'existing worker grants exceed new memory cap') END;
+  SELECT CASE WHEN (SELECT COALESCE(SUM(max_runtime_seconds_per_day),0) FROM worker_grants WHERE enabled=1)>NEW.max_runtime_seconds_per_day THEN RAISE(ABORT,'existing worker grants exceed new runtime cap') END;
+END;
