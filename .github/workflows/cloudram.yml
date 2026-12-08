@@ -1,0 +1,28 @@
+name: CloudRAM tests
+
+on:
+  push:
+    paths:
+      - "ops/cloudram/**"
+      - ".github/workflows/cloudram.yml"
+  pull_request:
+    paths:
+      - "ops/cloudram/**"
+      - ".github/workflows/cloudram.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: python -m py_compile ops/cloudram/cloudram.py ops/cloudram/test_cloudram.py
+      - working-directory: ops/cloudram
+        run: python -m unittest -v
+      - name: Rust workspace tests
+        run: cargo test --workspace

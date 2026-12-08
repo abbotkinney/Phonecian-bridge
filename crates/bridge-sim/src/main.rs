@@ -1,6 +1,28 @@
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
 use bridge_sim::{Envelope, EvidenceKind, Network, NodeId, Provenance};
 
+// CloudRAM refresh is deliberately detached: an offline search must never
+// delay or prevent the Bridge application from starting.
+fn start_cloudram_refresh() {
+    let hook = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ops/cloudram/startup.sh");
+    if hook.is_file() {
+        if let Err(error) = Command::new("sh")
+            .arg(hook)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            eprintln!("CloudRAM startup hook could not be started: {error}");
+        }
+    }
+}
+
 fn main() {
+    start_cloudram_refresh();
+
     let mut network = Network::test_topology();
 
     let message = Envelope {
