@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -145,8 +144,12 @@ func readMemoryUsedPercent() (float64, error) {
 	if err != nil {
 		return 0, err
 	}
+	return parseMemoryUsedPercent(string(raw))
+}
+
+func parseMemoryUsedPercent(raw string) (float64, error) {
 	values := map[string]uint64{}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for _, line := range strings.Split(raw, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && (fields[0] == "MemTotal:" || fields[0] == "MemAvailable:") {
 			v, err := strconv.ParseUint(fields[1], 10, 64)
@@ -171,5 +174,3 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-// Keep exec imported only as a reminder that the agent intentionally does not shell out.
-var _ = exec.ErrNotFound
