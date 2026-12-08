@@ -82,8 +82,8 @@ pub fn request_advertisement(
 
 /// Run a single-threaded listener until the caller requests shutdown.
 /// The listener is switched to nonblocking mode; idle polling is bounded by
-`poll_interval`. Each accepted peer is handled synchronously and bounded by
-`socket_timeout`, so at most one connection is active.
+/// `poll_interval`. Each accepted peer is handled synchronously and bounded by
+/// `socket_timeout`, so at most one connection is active.
 pub fn serve_until<F, S>(
     listener: &TcpListener,
     poll_interval: Duration,
