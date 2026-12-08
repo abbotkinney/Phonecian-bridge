@@ -18,7 +18,7 @@ This Worker replaces the always-on collector host and local JSON disk with Cloud
 7. Set `ALLOWED_ORIGIN` to the exact HTTPS origin serving the Phonecian status dashboard. The dashboard must use the Worker URL as its API base (see dashboard configuration below).
 8. Test `GET https://YOUR-WORKER.workers.dev/healthz`; expected response reports `status: ok` and `storage: cloudflare-d1`.
 
-For CLI deployment, install Wrangler, run `npx wrangler d1 create phonecian-network-telemetry`, put the returned database ID into `wrangler.toml`, run `npx wrangler d1 execute phonecian-network-telemetry --remote --file=ops/network-status/cloudflare/schema.sql`, set the admin secret with `npx wrangler secret put PHONECIAN_ADMIN_TOKEN`, set `ALLOWED_ORIGIN`, then deploy from this directory with `npx wrangler deploy`. Never commit a real database ID if the repository is public? Database IDs are identifiers, not credentials, but keep environment-specific values out of shared config where practical.
+For CLI deployment (alternative), install Wrangler, run `npx wrangler d1 create phonecian-network-telemetry`, put the returned database ID into `wrangler.toml`, run `npx wrangler d1 execute phonecian-network-telemetry --remote --file=ops/network-status/cloudflare/schema.sql`, set the admin secret with `npx wrangler secret put PHONECIAN_ADMIN_TOKEN`, set `ALLOWED_ORIGIN`, then deploy from this directory with `npx wrangler deploy`. Never commit a real database ID if the repository is public? Database IDs are identifiers, not credentials, but keep environment-specific values out of shared config where practical.
 
 ## API
 
@@ -43,3 +43,4 @@ Configure the status board's collector base URL to the Worker origin. Keep the a
 - Latest state is durable in D1; no local disk required.
 - This implementation does not yet implement provider API inventory, independent host attestation, route probes, or end-to-end delivery receipts.
 - Cloudflare free-tier quotas and service terms can change. Monitor Worker/D1 usage; requests that exceed free quotas may be limited or require a plan change. No paid upgrade is assumed or authorized.
+\n## Free plan boundaries\n\nThe Worker Free plan currently allows 100,000 requests per day. D1 Free includes 500 MB per database and 5 GB total account storage, with daily row-read/write limits. Exceeding free D1 daily query limits pauses queries until reset; stored data is not deleted. Do not enable a paid plan or billing upgrade for this project. Keep an eye on usage in the Cloudflare dashboard.\n
