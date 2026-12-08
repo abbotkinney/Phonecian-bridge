@@ -1,0 +1,64 @@
+# Phonecian Supervisor — resource governor v1
+
+The Supervisor is the only control plane allowed to issue worker leases and record capability grants. Workers request bounded, expiring leases; they do not choose their own permissions, raise caps, or create resources. The Supervisor is deliberately separate from Oscar, Venice Bridge/Voice, and Chirp Bridge.
+
+## Operating rules
+
+1. **Deny by default.** A worker has no resource access until an operator registers it, registers a resource, and grants an exact scope.
+2. **Hard caps, not suggestions.** The D1 policy enforces a global active-worker cap, per-project cap, daily energy-unit budget, per-worker daily cap, resource capacity cap, and maximum lease lifetime.
+3. **Leases expire.** Every grant to use a resource is time-limited. Workers must request a new lease to continue.
+4. **Least privilege.** Grants bind one worker to one resource and one scope, such as `db:read`, `db:write`, `compute:run`, `storage:read`, or `network:send`.
+5. **Revoke quickly.** Operators can disable a worker, resource, or grant. New leases are denied immediately.
+6. **Account for energy.** Each lease declares bounded `energy_units`; the ledger enforces daily budgets. Units are abstract scheduling credits, not measured joules or kWh. A future host/provider adapter must report actual CPU time, bytes, storage, and power telemetry to calibrate the estimates.
+7. **No credential hoarding.** The Supervisor stores hashed worker tokens and permission metadata, never database passwords, cloud API keys, SSH keys, or provider secrets. Real resource access must be supplied through explicitly granted service bindings or secret-manager integrations, outside the policy database.
+
+## Initial conservative policy
+
+| Limit | Initial cap |
+|---|---:|
+| Concurrent active workers globally | 2 |
+| Concurrent workers per project | 1 |
+| Daily energy budget | 100 units |
+| Per-worker daily energy | 25 units |
+| Maximum lease duration | 300 seconds |
+| Resource capacity | Explicitly set per resource |
+
+These are conservative starting defaults, not physical energy measurements. The operator may tighten them. Raising a cap requires an explicit admin policy change and must never happen automatically in response to worker demand.
+
+## Deploy
+
+This is a Cloudflare Worker + D1 control plane, designed for the free tier. It does not require Render paid compute or a persistent disk.
+
+1. Create a D1 database named `phonecian-supervisor`.
+2. Run `schema.sql` in its SQL Console.
+3. Create a Worker named `phonecian-supervisor` and deploy `src/index.ts` with Wrangler.
+4. Bind the D1 database as `DB`.
+5. Set `PHONECIAN_SUPERVISOR_ADMIN_TOKEN` as a Worker secret (random, at least 32 characters).
+6. Set `ALLOWED_ORIGIN` to the exact HTTPS origin of the operator dashboard, if browser access is used.
+7. Test `GET /healthz`; then use admin endpoints to register workers/resources and issue grants.
+
+## API
+
+Admin bearer:
+- `GET /v1/supervisor/policy`
+- `PUT /v1/supervisor/policy` — complete policy replacement; all caps are validated.
+- `POST /v1/supervisor/workers` — register or rotate a worker token; returned once.
+- `POST /v1/supervisor/resources` — register/update a resource and capacity cap.
+- `POST /v1/supervisor/grants` — grant an exact scope.
+- `DELETE /v1/supervisor/grants/{worker_id}/{resource_id}/{scope}` — revoke a grant.
+- `GET /v1/supervisor/status` — policy, active leases, and daily energy totals.
+- `POST /v1/supervisor/workers/{worker_id}/disable` — disable a worker.
+
+Worker bearer:
+- `POST /v1/supervisor/leases` — request resource, scope, capacity units, energy units, and TTL. The database performs the grant and cap checks in the lease insert; a denied request returns 403/429.
+- `POST /v1/supervisor/leases/{lease_id}/release` — release a worker's lease.
+
+## Important boundary
+
+A capability grant is an authorization record, not a magic connection to a database or cloud account. No real provider credentials are present in this implementation. A database connector, compute adapter, or energy/usage meter must be explicitly bound and separately authorized before the Supervisor can actually operate that resource. The Supervisor cannot discover, assume, or escalate permissions.
+
+The hard caps govern cooperating workers that request and obey leases. They are not an OS/container CPU quota and cannot stop an unmodified process from consuming resources directly. Before connecting real resources, route access through a lease-checking adapter and do not hand raw credentials to worker processes. Platform-level CPU/memory limits must also be configured at the host/provider layer.
+
+## Evidence
+
+The policy and lease tables are durable in D1. The API reports issued/released leases and abstract energy-unit accounting. Until a real resource adapter is connected, this proves scheduling decisions—not that a database query, compute task, or physical energy saving occurred.
