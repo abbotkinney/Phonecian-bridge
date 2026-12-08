@@ -16,6 +16,7 @@ In this repository, open Settings → Secrets and variables → Actions and add:
 - `CLOUDFLARE_API_TOKEN`: the scoped Cloudflare API token.
 - `CLOUDFLARE_ACCOUNT_ID`: the 32-character Cloudflare account ID.
 - `PHONECIAN_D1_DATABASE_ID`: the D1 database UUID.
+- `PHONECIAN_SUPERVISOR_ADMIN_TOKEN`: a random secret of at least 32 characters; it is installed into the Worker by the deploy workflow.
 
 Do not put these values in source code, issues, chat, or commit history.
 
@@ -27,7 +28,7 @@ After it completes, open the Worker URL and verify `GET /healthz` returns JSON w
 
 ## Admin token and browser dashboard
 
-Set `PHONECIAN_SUPERVISOR_ADMIN_TOKEN` as a Worker secret in Cloudflare. Generate a random secret of at least 32 characters and keep it private. The operator dashboard is bundled as a static asset at the Worker's root (`/`), so it uses the same HTTPS origin as the API and does not need cross-origin access. Open the Worker URL after deployment. The admin token stays in the page's memory only; do not save it in browser storage.
+The deploy workflow installs `PHONECIAN_SUPERVISOR_ADMIN_TOKEN` as a Worker secret from the GitHub Actions secret. The operator dashboard is bundled as a static asset at the Worker's root (`/`), so it uses the same HTTPS origin as the API and does not need cross-origin access. Open the Worker URL after deployment. The admin token stays in the page's memory only; do not save it in browser storage.
 
 The API is deny-by-default. Register a worker, register a resource, then issue the exact scope grant before the worker can acquire a lease. Worker tokens are displayed once and only their hashes are stored.
 
