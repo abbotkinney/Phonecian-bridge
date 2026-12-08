@@ -39,7 +39,7 @@ export default {async fetch(req,env){
   if(!await admin(req,env))return withCors(err("admin authentication required",401),cors(req,env));
   const b=await body(req),id=b?.node_id;
   if(typeof id!=="string"||!ID.test(id))return withCors(err("valid node_id required",400),cors(req,env));
-  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM nodes").first();const exists=await env.DB.prepare("SELECT node_id FROM nodes WHERE node_id=?").bind(id).first();
+  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM nodes").first<{n}>();const exists=await env.DB.prepare("SELECT node_id FROM nodes WHERE node_id=?").bind(id).first();
   if(!exists&&(count?.n||0)>=MAX_NODES)return withCors(err("node registry is full",503),cors(req,env));
   const token=randomToken(),hash=await sha(token),now=new Date().toISOString();
   await env.DB.batch([
