@@ -15,6 +15,10 @@ func TestReadMemoryUsedPercentFromProcFixture(t *testing.T) {
 	}
 	// Parsing is kept in a pure helper so tests never need to alter host procfs.
 	got, err := parseMemoryUsedPercent(fixture)
-	if err != nil { t.Fatal(err) }
-	if got != 75 { t.Fatalf("got %v, want 75", got) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 75 {
+		t.Fatalf("got %v, want 75", got)
+	}
 }

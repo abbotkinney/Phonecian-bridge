@@ -16,11 +16,11 @@ const testAdminToken = "abcdef0123456789abcdef0123456789"
 func testCollector(t *testing.T) *collector {
 	t.Helper()
 	return &collector{
-		nodes: map[string]nodeRecord{},
+		nodes:      map[string]nodeRecord{},
 		nodeTokens: map[string]string{"mother": testNodeToken},
 		adminToken: testAdminToken,
-		statePath: filepath.Join(t.TempDir(), "data", "state.json"),
-		staticDir: t.TempDir(),
+		statePath:  filepath.Join(t.TempDir(), "data", "state.json"),
+		staticDir:  t.TempDir(),
 	}
 }
 
@@ -100,8 +100,10 @@ func TestRejectsUnknownJSONFields(t *testing.T) {
 
 func validBody(t *testing.T) []byte {
 	t.Helper()
-	h := heartbeat{NodeID:"mother", Role:"mother", Hostname:"test-host", Version:"0.1", UptimeSeconds:120, Load1:0.2, MemoryUsedPercent:34.5}
+	h := heartbeat{NodeID: "mother", Role: "mother", Hostname: "test-host", Version: "0.1", UptimeSeconds: 120, Load1: 0.2, MemoryUsedPercent: 34.5}
 	body, err := json.Marshal(h)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return body
 }

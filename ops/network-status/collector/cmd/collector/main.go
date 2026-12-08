@@ -26,14 +26,14 @@ const (
 var nodeIDPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
 
 type heartbeat struct {
-	NodeID             string  `json:"node_id"`
-	Role               string  `json:"role"`
-	Hostname           string  `json:"hostname"`
-	Version            string  `json:"version"`
-	Commit             string  `json:"commit"`
-	UptimeSeconds      uint64  `json:"uptime_seconds"`
-	Load1              float64 `json:"load1"`
-	MemoryUsedPercent  float64 `json:"memory_used_percent"`
+	NodeID            string  `json:"node_id"`
+	Role              string  `json:"role"`
+	Hostname          string  `json:"hostname"`
+	Version           string  `json:"version"`
+	Commit            string  `json:"commit"`
+	UptimeSeconds     uint64  `json:"uptime_seconds"`
+	Load1             float64 `json:"load1"`
+	MemoryUsedPercent float64 `json:"memory_used_percent"`
 }
 
 type nodeRecord struct {
