@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "board_name": "Phonecian Network Status",
+  "snapshot_at": "2026-12-08T13:40:19Z",
+  "snapshot_type": "operator_snapshot",
+  "freshness_seconds": 86400,
+  "rules": {
+    "green": "A live endpoint answered a direct health check and its identity was verified.",
+    "amber": "A deployment or repository is confirmed, but runtime health or end-to-end function is not.",
+    "grey": "No current evidence. Unknown does not mean offline."
+  },
+  "projects": [
+    {
+      "id": "phonecian-oscar",
+      "name": "Phonecian Oscar",
+      "repo": "abbotkinney/Phonecian-mirror-lab",
+      "url": "https://github.com/abbotkinney/Phonecian-mirror-lab",
+      "status": "code_only",
+      "kind": "Rust core / isolated lab",
+      "branch": "main",
+      "evidence": "Repository and source folders confirmed. No running Oscar daemon or node heartbeat verified.",
+      "last_verified": "2026-12-08"
+    },
+    {
+      "id": "phonecian-bridge",
+      "name": "Phonecian Bridge",
+      "repo": "abbotkinney/Phonecian-bridge",
+      "url": "https://github.com/abbotkinney/Phonecian-bridge",
+      "status": "code_only",
+      "kind": "Rust coordination / simulation foundation",
+      "branch": "main",
+      "evidence": "Private repository and main branch confirmed. README describes specification and simulation foundation, not a production network.",
+      "last_verified": "2026-12-08"
+    },
+    {
+      "id": "chirp-bridge",
+      "name": "Chirp Bridge",
+      "repo": "abbotkinney/chirp-bridge",
+      "url": "https://github.com/abbotkinney/chirp-bridge",
+      "status": "live_static",
+      "kind": "Offline-first mesh PWA + daemon source",
+      "branch": "main",
+      "evidence": "Two Render static sites are deployed. The static sites do not host the Rust daemon, SQLite database, or blob store.",
+      "last_verified": "2026-12-08"
+    },
+    {
+      "id": "venice-bridge",
+      "name": "Venice Bridge / FTW Ring",
+      "repo": "abbotkinney/venice-bridge",
+      "url": "https://github.com/abbotkinney/venice-bridge",
+      "status": "code_only",
+      "kind": "Android connectivity library source",
+      "branch": "main",
+      "evidence": "Repository and Kotlin/Android source confirmed. No deployed backend or live peer network verified.",
+      "last_verified": "2026-12-08"
+    },
+    {
+      "id": "ftw-ring",
+      "name": "FTW-ring",
+      "repo": "abbotkinney/FTW-ring",
+      "url": "https://github.com/abbotkinney/FTW-ring",
+      "status": "code_only",
+      "kind": "Project documentation",
+      "branch": "main",
+      "evidence": "Repository and docs folder confirmed; no running service expected or verified.",
+      "last_verified": "2026-12-08"
+    },
+    {
+      "id": "ftw",
+      "name": "Ftw",
+      "repo": "abbotkinney/Ftw",
+      "url": "https://github.com/abbotkinney/Ftw",
+      "status": "code_only",
+      "kind": "Project documentation",
+      "branch": "main",
+      "evidence": "Repository and docs folder confirmed; no running service expected or verified.",
+      "last_verified": "2026-12-08"
+    }
+  ],
+  "services": [
+    {
+      "id": "chirp-prod",
+      "name": "Chirp Bridge production PWA",
+      "project_id": "chirp-bridge",
+      "provider": "Render",
+      "type": "static_site",
+      "status": "live_static",
+      "url": "https://chirp-bridge-v1.onrender.com",
+      "ip": null,
+      "ip_status": "not_returned_by_provider",
+      "service_id": "srv-dcbmhgt9el5s7394r880",
+      "branch": "main",
+      "commit": "f19b81f15f4a1260215bcd934b1ad53df8f4d055",
+      "deployment_id": "dep-dcc0hdgae00c73bhhhi0",
+      "deployment_status": "live",
+      "last_deploy": "2026-12-08T13:40:19Z",
+      "health_check": "deployment event succeeded; no application health endpoint checked",
+      "metrics": {
+        "http_request_count": "no datapoints returned",
+        "http_latency": "no datapoints returned",
+        "instance_count": "no datapoints returned"
+      },
+      "notes": "Static files only; not an Oscar or Chirp daemon."
+    },
+    {
+      "id": "chirp-preview",
+      "name": "Chirp Bridge preview PWA",
+      "project_id": "chirp-bridge",
+      "provider": "Render",
+      "type": "static_site",
+      "status": "live_static",
+      "url": "https://chirp-bridge-preview.onrender.com",
+      "ip": null,
+      "ip_status": "not_returned_by_provider",
+      "service_id": "srv-dcbiir0n74is7391p90g",
+      "branch": "feature/thermal-mbtiles-mesh-games",
+      "commit": "d576cfe682847494eb0faee2c80a30b69d52f985",
+      "deployment_id": "dep-dcbin7gm7kps73adjlm0",
+      "deployment_status": "live",
+      "last_deploy": "2026-12-07T21:56:53Z",
+      "health_check": "deployment event succeeded; no application health endpoint checked",
+      "metrics": {
+        "http_request_count": "no datapoints returned",
+        "http_latency": "no datapoints returned",
+        "instance_count": "no datapoints returned"
+      },
+      "notes": "Preview static files only."
+    },
+    {
+      "id": "oracle-vps",
+      "name": "Oracle VPS",
+      "provider": "Oracle Cloud",
+      "type": "virtual_machine",
+      "status": "unknown",
+      "url": null,
+      "ip": null,
+      "ip_status": "not_verified",
+      "notes": "Previously discussed infrastructure. No connected Oracle inventory or host heartbeat was available during this snapshot."
+    },
+    {
+      "id": "oscar-runtime",
+      "name": "Phonecian Oscar runtime",
+      "provider": "unknown",
+      "type": "daemon_or_node",
+      "status": "unknown",
+      "url": null,
+      "ip": null,
+      "ip_status": "not_verified",
+      "notes": "Source code exists. No live process, public address, heartbeat, or end-to-end receipt verified."
+    },
+    {
+      "id": "ipfs-provider",
+      "name": "IPFS / pinning providers",
+      "provider": "external",
+      "type": "storage_provider",
+      "status": "code_only",
+      "url": null,
+      "ip": null,
+      "ip_status": "not_applicable",
+      "notes": "Adapter code and provider references exist in Chirp's oscar/ tree. No live upload, retrieval, or pinning operation verified."
+    },
+    {
+      "id": "render-postgres",
+      "name": "Render Postgres",
+      "provider": "Render",
+      "type": "database",
+      "status": "not_found",
+      "url": null,
+      "ip": null,
+      "ip_status": "not_applicable",
+      "notes": "No Postgres instances returned by the connected Render workspace query."
+    },
+    {
+      "id": "render-keyvalue",
+      "name": "Render Key Value",
+      "provider": "Render",
+      "type": "key_value",
+      "status": "not_found",
+      "url": null,
+      "ip": null,
+      "ip_status": "not_applicable",
+      "notes": "No Key Value instances returned by the connected Render workspace query."
+    }
+  ],
+  "telemetry_gaps": [
+    "No node heartbeat endpoint or agent is registered yet.",
+    "No verified Oracle VPS inventory, public IP, private IP, or health response.",
+    "No application-level health checks for either static site.",
+    "Render metric queries returned empty time series for request count, latency, and instance count.",
+    "No authenticated end-to-end test message with a receiver receipt has been recorded.",
+    "No live provider test for IPFS, Pinata, Filebase, or cloud object storage."
+  ],
+  "safety": {
+    "credentials_in_browser": false,
+    "secrets_in_snapshot": false,
+    "ip_addresses_are_never_guessed": true,
+    "status_semantics": "A live deployment is not the same as a live application process. Code-only and unknown are deliberately separate."
+  }
+}
