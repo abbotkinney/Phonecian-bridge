@@ -4,7 +4,7 @@ export interface Env {
   ALLOWED_ORIGIN?: string;
 }
 const ID=/^[a-zA-Z0-9._-]{1,64}$/;
-const SCOPE=/^(db:(read|write)|compute:run|storage:(read|write)|network:send)$/;
+const SCOPE=/^(db:(read|write)|compute:run|storage:(read|write)|network:send|telemetry:read|artifact:read|health:report)$/;
 const json=(v:unknown,s=200)=>new Response(JSON.stringify(v),{status:s,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const error=(m:string,s:number)=>json({error:m},s);
 const bearer=(r:Request)=>{const h=r.headers.get("Authorization")||"";return h.startsWith("Bearer ")?h.slice(7):""};
@@ -27,6 +27,52 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
  if(m==="GET"&&p==="/v1/supervisor/resources")return json(await e.DB.prepare("SELECT * FROM supervisor_resources ORDER BY resource_id").all());if(m==="GET"&&p==="/v1/supervisor/workers")return json(await e.DB.prepare("SELECT worker_id,project_id,enabled,created_at,rotated_at FROM supervisor_workers ORDER BY worker_id").all());if(m==="GET"&&p==="/v1/supervisor/grants")return json(await e.DB.prepare("SELECT * FROM supervisor_grants ORDER BY worker_id,resource_id,scope").all());if(m==="GET"&&p==="/v1/supervisor/audit")return json(await e.DB.prepare("SELECT * FROM supervisor_audit ORDER BY created_at DESC LIMIT 100").all());if(m==="GET"&&p==="/v1/supervisor/status"){const policy=await e.DB.prepare("SELECT * FROM supervisor_policy WHERE singleton=1").first();const active=await e.DB.prepare("SELECT COUNT(DISTINCT worker_id) AS active_workers,COALESCE(SUM(capacity_units),0) AS active_capacity FROM supervisor_leases WHERE status='active' AND expires_at>?").bind(new Date().toISOString()).first();const energy=await e.DB.prepare("SELECT COALESCE(SUM(energy_units),0) AS used_today FROM supervisor_energy_ledger WHERE energy_day=date('now')").first();const leases=await e.DB.prepare("SELECT lease_id,worker_id,project_id,resource_id,scope,capacity_units,energy_units,expires_at,status FROM supervisor_leases WHERE status='active' AND expires_at>? ORDER BY expires_at").bind(new Date().toISOString()).all();return json({policy,active,energy,leases:leases.results})}
  const disable=p.match(/^\/v1\/supervisor\/workers\/([\w.-]+)\/disable$/);if(m==="POST"&&disable){await e.DB.prepare("UPDATE supervisor_workers SET enabled=0 WHERE worker_id=?").bind(disable[1]).run();await e.DB.prepare("UPDATE supervisor_leases SET status='released',released_at=? WHERE worker_id=? AND status='active'").bind(new Date().toISOString(),disable[1]).run();await audit(e,"admin","worker.disable",disable[1],{});return json({disabled:true,worker_id:disable[1]})}
  const resourceDisable=p.match(/^\/v1\/supervisor\/resources\/([\\w.-]+)\/disable$/);if(m==="POST"&&resourceDisable){await e.DB.batch([e.DB.prepare("UPDATE supervisor_resources SET enabled=0,updated_at=? WHERE resource_id=?").bind(new Date().toISOString(),resourceDisable[1]),e.DB.prepare("UPDATE supervisor_leases SET status='released',released_at=? WHERE resource_id=? AND status='active'").bind(new Date().toISOString(),resourceDisable[1])]);await audit(e,"admin","resource.disable",resourceDisable[1],{});return json({disabled:true,resource_id:resourceDisable[1],active_leases_released:true})}const revoke=p.match(/^\/v1\/supervisor\/grants\/([\w.-]+)\/([\w.-]+)\/([\w:-]+)$/);if(m==="DELETE"&&revoke){await e.DB.batch([e.DB.prepare("UPDATE supervisor_grants SET enabled=0 WHERE worker_id=? AND resource_id=? AND scope=?").bind(...revoke.slice(1)),e.DB.prepare("UPDATE supervisor_leases SET status='released',released_at=? WHERE worker_id=? AND resource_id=? AND scope=? AND status='active'").bind(new Date().toISOString(),...revoke.slice(1))]);await audit(e,"admin","grant.revoke",revoke[1],{resource_id:revoke[2],scope:revoke[3]});return json({revoked:true,active_leases_released:true})}
+
+ if(m==="GET"&&p==="/v1/supervisor/resource-policy"){
+  const policy=await e.DB.prepare("SELECT * FROM supervisor_resource_policy WHERE singleton=1").first();
+  const limits=await e.DB.prepare("SELECT l.worker_id,l.enabled,l.cpu_millicores,l.memory_mb,l.max_runtime_seconds_per_day,b.telemetry_node_id,l.updated_at FROM supervisor_worker_limits l LEFT JOIN supervisor_telemetry_bindings b ON b.worker_id=l.worker_id ORDER BY l.worker_id").all();
+  return json({policy,workers:limits.results,execution_enabled:false,notice:"Resource ceilings are lease-admission controls, not host CPU/memory enforcement."});
+ }
+ if(m==="PUT"&&p==="/v1/supervisor/resource-policy"){
+  const b=await body(r);
+  if(!b||typeof b.enabled!=="boolean"||![b.max_workers,b.max_cpu_millicores,b.max_memory_mb,b.max_runtime_seconds_per_day].every(Number.isInteger)||b.max_workers<0||b.max_workers>3||b.max_cpu_millicores<0||b.max_cpu_millicores>250||b.max_memory_mb<0||b.max_memory_mb>256||b.max_runtime_seconds_per_day<0||b.max_runtime_seconds_per_day>900)return error("resource policy exceeds hard ceilings or has invalid fields",400);
+  try{
+   await e.DB.prepare("UPDATE supervisor_resource_policy SET enabled=?,max_workers=?,max_cpu_millicores=?,max_memory_mb=?,max_runtime_seconds_per_day=?,updated_at=? WHERE singleton=1").bind(b.enabled?1:0,b.max_workers,b.max_cpu_millicores,b.max_memory_mb,b.max_runtime_seconds_per_day,new Date().toISOString()).run();
+  }catch{return error("resource policy would undercut existing enabled worker limits",409)}
+  await audit(e,"admin","resource_policy.update","global",b);
+  return json({updated:true,policy:await e.DB.prepare("SELECT * FROM supervisor_resource_policy WHERE singleton=1").first(),execution_enabled:false});
+ }
+ const limitsMatch=p.match(/^\\/v1\\/supervisor\\/workers\\/([\\w.-]+)\\/limits$/);
+ if(m==="PUT"&&limitsMatch){
+  const id=limitsMatch[1],b=await body(r);
+  if(!b||typeof b.enabled!=="boolean"||![b.cpu_millicores,b.memory_mb,b.max_runtime_seconds_per_day].every(Number.isInteger)||b.cpu_millicores<0||b.cpu_millicores>250||b.memory_mb<0||b.memory_mb>256||b.max_runtime_seconds_per_day<0||b.max_runtime_seconds_per_day>900)return error("invalid worker limits",400);
+  const exists=await e.DB.prepare("SELECT worker_id FROM supervisor_workers WHERE worker_id=?").bind(id).first();
+  if(!exists)return error("worker must be registered before limits can be assigned",404);
+  try{
+   await e.DB.prepare("INSERT INTO supervisor_worker_limits(worker_id,enabled,cpu_millicores,memory_mb,max_runtime_seconds_per_day,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET enabled=excluded.enabled,cpu_millicores=excluded.cpu_millicores,memory_mb=excluded.memory_mb,max_runtime_seconds_per_day=excluded.max_runtime_seconds_per_day,updated_at=excluded.updated_at").bind(id,b.enabled?1:0,b.cpu_millicores,b.memory_mb,b.max_runtime_seconds_per_day,new Date().toISOString()).run();
+  }catch{return error("worker limits exceed the enabled global resource policy",409)}
+  await audit(e,"admin","worker_limits.update",id,b);
+  return json({updated:true,worker_id:id,limits:b,execution_enabled:false});
+ }
+ const bindingMatch=p.match(/^\\/v1\\/supervisor\\/worker-node-bindings\\/([\\w.-]+)$/);
+ if(m==="PUT"&&bindingMatch){
+  const id=bindingMatch[1],b=await body(r);
+  if(!ID.test(b?.telemetry_node_id||""))return error("valid telemetry_node_id required",400);
+  const exists=await e.DB.prepare("SELECT worker_id FROM supervisor_workers WHERE worker_id=?").bind(id).first();
+  if(!exists)return error("worker must be registered before telemetry binding",404);
+  try{
+   await e.DB.prepare("INSERT INTO supervisor_telemetry_bindings(worker_id,telemetry_node_id,mapped_by,mapped_at) VALUES(?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET telemetry_node_id=excluded.telemetry_node_id,mapped_by=excluded.mapped_by,mapped_at=excluded.mapped_at").bind(id,b.telemetry_node_id,"admin",new Date().toISOString()).run();
+  }catch{return error("telemetry node is already bound to another worker",409)}
+  await audit(e,"admin","telemetry_node.bind",id,{telemetry_node_id:b.telemetry_node_id});
+  return json({bound:true,worker_id:id,telemetry_node_id:b.telemetry_node_id,authorization_created:false});
+ }
+ if(m==="DELETE"&&p.startsWith("/v1/supervisor/worker-node-bindings/")){
+  const id=decodeURIComponent(p.slice("/v1/supervisor/worker-node-bindings/".length));
+  if(!ID.test(id))return error("invalid worker_id",400);
+  const q=await e.DB.prepare("DELETE FROM supervisor_telemetry_bindings WHERE worker_id=?").bind(id).run();
+  await audit(e,"admin","telemetry_node.unbind",id,{});
+  return json({unbound:(q.meta.changes||0)>0,worker_id:id});
+ }
  return error("not found",404)
 }
 async function leaseRoute(r:Request,e:Env,p:string,m:string){
