@@ -12,6 +12,7 @@ No build step, package manager, backend, API token, or cloud secret is required.
 
 - `index.html`: status board UI and filters.
 - `inventory.json`: point-in-time inventory snapshot. Update only from attributable observations.
+- `collector/`: Go heartbeat collector, Linux node agent, Dockerfile, tests, and deployment instructions.
 
 ## Status meanings
 
@@ -31,11 +32,11 @@ Green must be reserved for a direct authenticated health check plus identity ver
 5. Update `inventory.json` and commit the snapshot.
 6. Keep missing data explicitly null/unknown.
 
-Never put API keys, bearer tokens, SSH keys, private keys, payloads, user data, or secret URLs in this directory. Do not embed provider credentials in browser JavaScript. A future collector should run server-side with least-privilege credentials and publish a sanitized, signed snapshot.
+Never put API keys, bearer tokens, SSH keys, private keys, payloads, user data, or secret URLs in this directory. Do not embed provider credentials in browser JavaScript. The Go collector now runs server-side when deployed; its admin token is entered into the live dashboard at runtime and held in page memory only. Node tokens remain on the enrolled machines and in the collector's secret environment configuration. See `collector/README.md`.
 
 ## Current limitations
 
-- This is a point-in-time board, not a live monitoring agent.
+- Repository/provider inventory remains a point-in-time snapshot. The Live node heartbeats panel polls the collector every 15 seconds when this page is served from the collector and an admin token is supplied.
 - No provider credentials are stored or used by this page.
 - Render returned no metric data points for request count, latency, or instance count in the inspected time range.
 - No Oracle VPS IP/heartbeat, Oscar daemon heartbeat, or authenticated end-to-end delivery receipt has been verified.
