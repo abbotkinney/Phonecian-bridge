@@ -12,7 +12,7 @@ const FRESH=600, MAX_BODY=8192, MAX_NODES=256;
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 const err=(message:string,status:number)=>json({error:message},status);
 function cors(req:Request,env:Env):Headers {
-  const h=new Headers({"access-control-allow-methods":"GET,POST,DELETE,OPTIONS","access-control-allow-headers":"Authorization,Content-Type","vary":"Origin"});
+  const h=new Headers({"access-control-allow-methods":"GET,POST,PUT,DELETE,OPTIONS","access-control-allow-headers":"Authorization,Content-Type","vary":"Origin"});
   const origin=req.headers.get("Origin");
   if(origin && env.ALLOWED_ORIGIN && origin===env.ALLOWED_ORIGIN) h.set("access-control-allow-origin",origin);
   return h;
@@ -62,6 +62,44 @@ export default {async fetch(req:Request,env:Env):Promise<Response>{
   const id=decodeURIComponent(path.slice("/v1/admin/nodes/".length,-"/token".length));if(!ID.test(id))return withCors(err("invalid node_id",400),cors(req,env));
   const r=await env.DB.prepare("UPDATE node_tokens SET revoked_at=? WHERE node_id=? AND revoked_at IS NULL").bind(new Date().toISOString(),id).run();
   return withCors(json({revoked:(r.meta.changes||0)>0,node_id:id}),cors(req,env));
+ }
+
+ if(path==="/v1/admin/supervisor/policy"&&(method==="GET"||method==="PUT")){
+  if(!await admin(req,env))return withCors(err("admin authentication required",401),cors(req,env));
+  if(method==="GET"){
+   const policy=await env.DB.prepare("SELECT max_workers,max_cpu_millicores,max_memory_mb,max_runtime_seconds_per_day,enabled,updated_at FROM supervisor_policy WHERE id=1").first();
+   const {results=[]}=await env.DB.prepare("SELECT worker_id,enabled,cpu_millicores,memory_mb,max_runtime_seconds_per_day,capabilities_json,updated_at FROM worker_grants ORDER BY worker_id").all();
+   return withCors(json({policy,workers:results,execution_enabled:false,notice:"Supervisor v1 records resource grants only. It does not dispatch or execute jobs."}),cors(req,env));
+  }
+  const b=await body(req);
+  if(!b||!Number.isSafeInteger(b.max_workers)||b.max_workers<0||b.max_workers>3||!Number.isSafeInteger(b.max_cpu_millicores)||b.max_cpu_millicores<0||b.max_cpu_millicores>250||!Number.isSafeInteger(b.max_memory_mb)||b.max_memory_mb<0||b.max_memory_mb>256||!Number.isSafeInteger(b.max_runtime_seconds_per_day)||b.max_runtime_seconds_per_day<0||b.max_runtime_seconds_per_day>900||typeof b.enabled!=="boolean")return withCors(err("policy exceeds hard limits or has invalid fields",400),cors(req,env));
+  const used=await env.DB.prepare("SELECT COUNT(*) AS workers,COALESCE(SUM(cpu_millicores),0) AS cpu,COALESCE(SUM(memory_mb),0) AS memory,COALESCE(SUM(max_runtime_seconds_per_day),0) AS runtime FROM worker_grants WHERE enabled=1").first<any>();
+  if((used?.workers||0)>b.max_workers||(used?.cpu||0)>b.max_cpu_millicores||(used?.memory||0)>b.max_memory_mb||(used?.runtime||0)>b.max_runtime_seconds_per_day)return withCors(err("new policy would undercut existing active grants; revoke or reduce grants first",409),cors(req,env));
+  const now=new Date().toISOString();
+  await env.DB.prepare("UPDATE supervisor_policy SET max_workers=?,max_cpu_millicores=?,max_memory_mb=?,max_runtime_seconds_per_day=?,enabled=?,updated_at=? WHERE id=1").bind(b.max_workers,b.max_cpu_millicores,b.max_memory_mb,b.max_runtime_seconds_per_day,b.enabled?1:0,now).run();
+  return withCors(json({updated:true,policy:{...b,updated_at:now},execution_enabled:false}),cors(req,env));
+ }
+ if(path.startsWith("/v1/admin/supervisor/workers/")&&(method==="PUT"||method==="DELETE")){
+  if(!await admin(req,env))return withCors(err("admin authentication required",401),cors(req,env));
+  const id=decodeURIComponent(path.slice("/v1/admin/supervisor/workers/".length));
+  if(!ID.test(id))return withCors(err("invalid worker_id",400),cors(req,env));
+  if(method==="DELETE"){
+   const result=await env.DB.prepare("DELETE FROM worker_grants WHERE worker_id=?").bind(id).run();
+   return withCors(json({removed:(result.meta.changes||0)>0,worker_id:id,execution_enabled:false}),cors(req,env));
+  }
+  const enrolled=await env.DB.prepare("SELECT node_id FROM nodes WHERE node_id=?").bind(id).first();
+  if(!enrolled)return withCors(err("worker must be enrolled as a node before it can receive a grant",404),cors(req,env));
+  const b=await body(req),caps=b?.capabilities;
+  if(!b||typeof b.enabled!=="boolean"||!Number.isSafeInteger(b.cpu_millicores)||b.cpu_millicores<0||b.cpu_millicores>250||!Number.isSafeInteger(b.memory_mb)||b.memory_mb<0||b.memory_mb>256||!Number.isSafeInteger(b.max_runtime_seconds_per_day)||b.max_runtime_seconds_per_day<0||b.max_runtime_seconds_per_day>900||!Array.isArray(caps)||caps.length>4||caps.some((x:any)=>!["telemetry.read","artifact.read","health.report"].includes(x)))return withCors(err("invalid grant; only read/report capabilities and bounded resource values are allowed",400),cors(req,env));
+  const policy=await env.DB.prepare("SELECT max_workers,max_cpu_millicores,max_memory_mb,max_runtime_seconds_per_day,enabled FROM supervisor_policy WHERE id=1").first<any>();
+  if(!policy||!policy.enabled)return withCors(err("supervisor policy is disabled",409),cors(req,env));
+  const existing=await env.DB.prepare("SELECT worker_id FROM worker_grants WHERE worker_id=?").bind(id).first();
+  const totals=await env.DB.prepare("SELECT COUNT(*) AS workers,COALESCE(SUM(cpu_millicores),0) AS cpu,COALESCE(SUM(memory_mb),0) AS memory,COALESCE(SUM(max_runtime_seconds_per_day),0) AS runtime FROM worker_grants WHERE enabled=1 AND worker_id<>?").bind(id).first<any>();
+  const workers=(totals?.workers||0)+(existing&&b.enabled?1:b.enabled?1:0);
+  if(workers>policy.max_workers||(totals?.cpu||0)+(b.enabled?b.cpu_millicores:0)>policy.max_cpu_millicores||(totals?.memory||0)+(b.enabled?b.memory_mb:0)>policy.max_memory_mb||(totals?.runtime||0)+(b.enabled?b.max_runtime_seconds_per_day:0)>policy.max_runtime_seconds_per_day)return withCors(err("grant exceeds remaining supervisor budget",409),cors(req,env));
+  const now=new Date().toISOString();
+  await env.DB.prepare("INSERT INTO worker_grants(worker_id,enabled,cpu_millicores,memory_mb,max_runtime_seconds_per_day,capabilities_json,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET enabled=excluded.enabled,cpu_millicores=excluded.cpu_millicores,memory_mb=excluded.memory_mb,max_runtime_seconds_per_day=excluded.max_runtime_seconds_per_day,capabilities_json=excluded.capabilities_json,updated_at=excluded.updated_at").bind(id,b.enabled?1:0,b.cpu_millicores,b.memory_mb,b.max_runtime_seconds_per_day,JSON.stringify(caps),now).run();
+  return withCors(json({granted:true,worker_id:id,enabled:b.enabled,cpu_millicores:b.cpu_millicores,memory_mb:b.memory_mb,max_runtime_seconds_per_day:b.max_runtime_seconds_per_day,capabilities:caps,execution_enabled:false,updated_at:now}),cors(req,env));
  }
  return withCors(err("not found",404),cors(req,env));
 }};
