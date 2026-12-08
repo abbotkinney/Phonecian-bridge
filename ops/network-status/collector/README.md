@@ -71,19 +71,7 @@ Do not put tokens in shell history, command-line flags, screenshots, or Git. Use
 
 Node status is `fresh` for up to 90 seconds after the last accepted heartbeat and `stale` afterwards. No record means never heard from. Unknown is not offline.
 
-## Deployment
-
-The Dockerfile builds the collector and serves the board on one origin. For Render, create a **Web Service** from this repository with:
-- Root directory: repository root
-- Dockerfile path: `ops/network-status/collector/Dockerfile`
-- Health check path: `/healthz`
-- Environment: set `PHONECIAN_ADMIN_TOKEN` and `PHONECIAN_NODE_TOKENS_JSON` as secret values.
-
-Attach a persistent disk at `/app/data` before relying on local state across redeploys. Without a persistent disk, the collector's local state may be lost when the container is replaced. Keep the admin snapshot private; do not publish its bearer token in browser code.
-
-This repository change does not create a Render service, configure DNS, open firewall ports, or enroll machines. Those steps require explicit operator configuration.
-
-## Evidence and limitations
+## Deployment\n\nThe no-paid-hosting deployment is Cloudflare Workers + D1. Follow [`ops/network-status/cloudflare/README.md`](../cloudflare/README.md). It provides HTTPS, durable database state, admin-controlled per-node token issuance/rotation/revocation, and a dashboard connection without an always-on paid VM or persistent disk.\n\nThe original Go collector remains available for self-hosted deployments where an operator supplies a host and durable storage. No Render paid service is required.\n\n## Evidence and limitations
 
 - The collector's receive timestamp and HTTP transport peer are directly observed by the collector.
 - The node's hostname, role, version, uptime, load, and memory are authenticated self-reported telemetry, not independent hardware attestation.
