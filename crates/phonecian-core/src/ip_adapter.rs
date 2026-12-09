@@ -80,6 +80,118 @@ pub fn request_advertisement(
     Ok(transfer.accept_response(&body, current_tick(), replay)?)
 }
 
+/// Run a single-threaded listener until the caller requests shutdown.
+/// The listener is switched to nonblocking mode; idle polling is bounded by
+/// `poll_interval`. Each accepted peer is handled synchronously and bounded by
+/// `socket_timeout`, so at most one connection is active.
+pub fn serve_until<F, S>(
+    listener: &TcpListener,
+    poll_interval: Duration,
+    socket_timeout: Duration,
+    mut should_stop: S,
+    mut provide: F,
+) -> Result<usize, IpAdapterError>
+where
+    F: FnMut(&AdvertisementRequest) -> Option<Vec<u8>>,
+    S: FnMut() -> bool,
+{
+    if poll_interval.is_zero() || socket_timeout.is_zero() {
+        return Err(IpAdapterError::InvalidFrame);
+    }
+    listener.set_nonblocking(true)?;
+    let mut served = 0usize;
+    loop {
+        if should_stop() {
+            return Ok(served);
+        }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_read_timeout(Some(socket_timeout))?;
+                stream.set_write_timeout(Some(socket_timeout))?;
+                let result = (|| {
+                    let request_len = read_length(&mut stream)?;
+                    if request_len != MAX_REQUEST_BYTES {
+                        return Err(IpAdapterError::InvalidFrame);
+                    }
+                    let mut bytes = [0u8; MAX_REQUEST_BYTES];
+                    stream.read_exact(&mut bytes)?;
+                    let request = AdvertisementRequest::decode(&bytes)?;
+                    let body = provide(&request).ok_or(IpAdapterError::ResponseRejected)?;
+                    if body.is_empty() || body.len() > request.max_body_bytes as usize {
+                        return Err(IpAdapterError::InvalidFrame);
+                    }
+                    let packet = DiscoveryPacket::decode(&body)
+                        .map_err(|_| IpAdapterError::ResponseRejected)?;
+                    let ad = &packet.advertisement.advertisement;
+                    if ad.origin != request.origin || ad.sequence <= request.after_sequence {
+                        return Err(IpAdapterError::ResponseRejected);
+                    }
+                    write_frame(&mut stream, &body)?;
+                    Ok(())
+                })();
+                if result.is_ok() {
+                    served += 1;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(poll_interval)
+            }
+            Err(error) => return Err(IpAdapterError::Io(error)),
+        }
+    }
+}
+/// Serve a bounded number of sequential connections on one persistent listener.
+/// Each connection still carries exactly one request and response. A malformed
+/// or disconnected peer is isolated; the listener remains available for the
+/// next connection. The caller controls lifetime by choosing max_connections.
+pub fn serve_connections<F>(
+    listener: &TcpListener,
+    max_connections: usize,
+    socket_timeout: Duration,
+    mut provide: F,
+) -> Result<usize, IpAdapterError>
+where
+    F: FnMut(&AdvertisementRequest) -> Option<Vec<u8>>,
+{
+    let mut accepted = 0usize;
+    let mut served = 0usize;
+    while accepted < max_connections {
+        // Accept separately so listener failures are not confused with peer errors.
+        let (mut stream, _) = listener.accept()?;
+        accepted += 1;
+        stream.set_read_timeout(Some(socket_timeout))?;
+        stream.set_write_timeout(Some(socket_timeout))?;
+
+        let result = (|| {
+            let request_len = read_length(&mut stream)?;
+            if request_len != MAX_REQUEST_BYTES {
+                return Err(IpAdapterError::InvalidFrame);
+            }
+            let mut bytes = [0u8; MAX_REQUEST_BYTES];
+            stream.read_exact(&mut bytes)?;
+            let request = AdvertisementRequest::decode(&bytes)?;
+            let body = provide(&request).ok_or(IpAdapterError::ResponseRejected)?;
+            if body.is_empty() || body.len() > request.max_body_bytes as usize {
+                return Err(IpAdapterError::InvalidFrame);
+            }
+            let packet =
+                DiscoveryPacket::decode(&body).map_err(|_| IpAdapterError::ResponseRejected)?;
+            let ad = &packet.advertisement.advertisement;
+            if ad.origin != request.origin || ad.sequence <= request.after_sequence {
+                return Err(IpAdapterError::ResponseRejected);
+            }
+            write_frame(&mut stream, &body)?;
+            Ok(())
+        })();
+        if result.is_ok() {
+            served += 1;
+        }
+        // Per-peer failures are isolated; continue accepting until the configured
+        // connection budget is consumed. The return count reports successful peers.
+    }
+    Ok(served)
+}
+
 /// Server-side single-connection handler. The callback chooses a response for
 /// the decoded request; the adapter independently validates its signature,
 /// origin, sequence floor, and size before sending it.
@@ -201,6 +313,140 @@ mod tests {
         assert_eq!(received.advertisement.advertisement.sequence, 9);
         assert_eq!(replay.highest(&origin), Some(9));
         server.join().unwrap();
+        let _ = fs::remove_file(file);
+    }
+
+    #[test]
+    fn stoppable_listener_exits_cleanly_after_serving_peer() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = Arc::clone(&stop);
+        let (origin, body) = signed_packet();
+        let server = thread::spawn(move || {
+            serve_until(
+                &listener,
+                Duration::from_millis(2),
+                Duration::from_secs(2),
+                || server_stop.load(Ordering::SeqCst),
+                |_| Some(body.clone()),
+            )
+            .unwrap()
+        });
+        let file = replay_path();
+        let mut replay = ReplayStore::open(&file, 4).unwrap();
+        let request = AdvertisementRequest {
+            origin,
+            after_sequence: 8,
+            request_id: [8; 16],
+            max_body_bytes: 1024,
+        };
+        let received = request_advertisement(
+            address,
+            request,
+            0,
+            || 1,
+            10,
+            Duration::from_secs(2),
+            &mut replay,
+        )
+        .unwrap();
+        assert_eq!(received.advertisement.advertisement.sequence, 9);
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(server.join().unwrap(), 1);
+        let _ = fs::remove_file(file);
+    }
+
+    #[test]
+    fn persistent_listener_serves_two_sequential_reconnecting_clients() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            serve_connections(&listener, 2, Duration::from_secs(2), |request| {
+                let next = request.after_sequence + 1;
+                let key = SigningKey::from_bytes(&[17; 32]);
+                let origin = node_key_from_public_key(&key.verifying_key().to_bytes());
+                if origin != request.origin {
+                    return None;
+                }
+                let advertisement = DiscoveryAdvertisement {
+                    origin,
+                    sequence: next,
+                    lease_ticks: 100,
+                    services: vec![ServiceHint {
+                        service_id: 3,
+                        capacity_class: 2,
+                    }],
+                };
+                let packet = DiscoveryPacket {
+                    advertisement: SignedAdvertisement::sign(advertisement, &key).ok()?,
+                    hops_remaining: 1,
+                };
+                Some(packet.encode().ok()?.to_vec())
+            })
+            .unwrap()
+        });
+        let (origin, _) = signed_packet();
+        let file = replay_path();
+        let mut replay = ReplayStore::open(&file, 4).unwrap();
+        for expected in [9u64, 10u64] {
+            let request = AdvertisementRequest {
+                origin,
+                after_sequence: expected - 1,
+                request_id: [expected as u8; 16],
+                max_body_bytes: 1024,
+            };
+            let received = request_advertisement(
+                address,
+                request,
+                expected,
+                || expected + 1,
+                50,
+                Duration::from_secs(2),
+                &mut replay,
+            )
+            .unwrap();
+            assert_eq!(received.advertisement.advertisement.sequence, expected);
+            assert_eq!(replay.highest(&origin), Some(expected));
+        }
+        assert_eq!(server.join().unwrap(), 2);
+        let _ = fs::remove_file(file);
+    }
+
+    #[test]
+    fn disconnected_client_does_not_stop_persistent_listener() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (origin, body) = signed_packet();
+        let server = thread::spawn(move || {
+            serve_connections(&listener, 2, Duration::from_secs(2), |_| Some(body)).unwrap()
+        });
+        let dropped = TcpStream::connect(address).unwrap();
+        drop(dropped);
+        let file = replay_path();
+        let mut replay = ReplayStore::open(&file, 4).unwrap();
+        let request = AdvertisementRequest {
+            origin,
+            after_sequence: 8,
+            request_id: [7; 16],
+            max_body_bytes: 1024,
+        };
+        let received = request_advertisement(
+            address,
+            request,
+            0,
+            || 1,
+            10,
+            Duration::from_secs(2),
+            &mut replay,
+        )
+        .unwrap();
+        assert_eq!(received.advertisement.advertisement.sequence, 9);
+        assert_eq!(server.join().unwrap(), 1);
         let _ = fs::remove_file(file);
     }
 
