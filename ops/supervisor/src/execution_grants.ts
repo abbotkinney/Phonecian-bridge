@@ -76,7 +76,14 @@ export async function issueExecutionGrant(env:ExecutionGrantEnv,workerId:string,
   };
   try {
     const key=await signingKey(env);
-    const signature=encodeBase64Url(await crypto.subtle.sign({name:"Ed25519"},key,new TextEncoder().encode(JSON.stringify(payload))));
+    const message=new TextEncoder().encode(JSON.stringify(payload));
+    const signatureBytes=await crypto.subtle.sign({name:"Ed25519"},key,message);
+    const publicBytes=decodeBase64(env.PHONECIAN_SUPERVISOR_ED25519_PUBLIC_KEY!);
+    if(publicBytes.length!==32)return reply({error:"configured Ed25519 public key must be 32 bytes"},503);
+    const publicKey=await crypto.subtle.importKey("raw",publicBytes,{name:"Ed25519"} as AlgorithmIdentifier,false,["verify"]);
+    if(!await crypto.subtle.verify({name:"Ed25519"},publicKey,signatureBytes,message))
+      return reply({error:"configured Ed25519 public/private keypair does not match"},503);
+    const signature=encodeBase64Url(signatureBytes);
     await env.DB.prepare("INSERT INTO supervisor_execution_grants(grant_id,worker_id,lease_id,resource_id,machine_id,operation,adapter_id,adapter_version,parameters_digest,risk_ceiling,expires_at,fencing_epoch,key_id,signature,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(grantId,workerId,lease.lease_id,lease.resource_id,machineId,body.operation,profile.adapter_id,profile.adapter_version,body.parameters_digest,"low",payload.expires_at,fence.epoch,env.PHONECIAN_SUPERVISOR_ED25519_KEY_ID,signature,nowIso).run();
     await env.DB.prepare("INSERT INTO supervisor_audit(audit_id,actor,action,target,detail,created_at) VALUES(?,?,?,?,?,?)")
