@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "schema.sql"
 MIGRATION = ROOT / "migrations" / "0002_execution_grants.sql"
+CONSUMPTION_MIGRATION = ROOT / "migrations" / "0003_execution_grant_consumption.sql"
 
 
 class ExecutionGrantSchemaTests(unittest.TestCase):
@@ -14,6 +15,7 @@ class ExecutionGrantSchemaTests(unittest.TestCase):
         legacy_schema = SCHEMA.read_text().split("-- Additive signed execution-grant support")[0]
         self.db.executescript(legacy_schema)
         self.db.executescript(MIGRATION.read_text())
+        self.db.executescript(CONSUMPTION_MIGRATION.read_text())
 
     def tearDown(self):
         self.db.close()
