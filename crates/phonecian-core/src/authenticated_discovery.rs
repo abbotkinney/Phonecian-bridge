@@ -34,6 +34,7 @@ pub enum AuthenticationError {
     InvalidSignature,
     Replay,
     ReplayStateFull,
+    ReplayStoreUnavailable,
 }
 
 /// Derive the compact node identifier from an Ed25519 public key.
