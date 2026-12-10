@@ -59,6 +59,56 @@ class ExecutionGrantSchemaTests(unittest.TestCase):
                 ("worker-a", "resource-a", "motor.start", "adapter", "1", "high", 1, now),
             )
 
+    def test_atomic_grant_consumption_rechecks_authority_and_is_single_use(self):
+        now = "2026-12-09T00:00:00Z"
+        self.db.execute("INSERT INTO supervisor_workers VALUES(?,?,?,?,?,?)",
+            ("worker-a", "project-a", "hash", 1, now, now))
+        self.db.execute("INSERT INTO supervisor_resources VALUES(?,?,?,?,?,?)",
+            ("resource-a", "compute", 10, 1, "", now))
+        self.db.execute("INSERT INTO supervisor_leases VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ("lease-a", "worker-a", "project-a", "resource-a", "compute:run", 1, 1,
+             now, "2026-12-09T00:05:00Z", None, "active"))
+        self.db.execute("INSERT INTO supervisor_telemetry_bindings VALUES(?,?,?,?)",
+            ("worker-a", "node-a", "admin", now))
+        self.db.execute("INSERT INTO supervisor_execution_profiles VALUES(?,?,?,?,?,?,?,?)",
+            ("worker-a", "resource-a", "sensor.read", "adapter", "1", "low", 1, now))
+        self.db.execute("UPDATE supervisor_execution_policy SET enabled=1 WHERE singleton=1")
+        self.db.execute("INSERT INTO supervisor_execution_fences VALUES(?,?,?,?)",
+            ("resource-a", "node-a", 1, now))
+        values = ("grant-a", "worker-a", "lease-a", "resource-a", "node-a", "sensor.read",
+                  "adapter", "1", "sha256:" + "a"*64, "low", 1765238700, 1,
+                  "key-1", "signature", now)
+        self.db.execute(
+            "INSERT INTO supervisor_execution_grants(grant_id,worker_id,lease_id,resource_id,machine_id,operation,adapter_id,adapter_version,parameters_digest,risk_ceiling,expires_at,fencing_epoch,key_id,signature,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            values)
+        sql = """UPDATE supervisor_execution_grants SET consumed_at=?
+        WHERE grant_id=? AND worker_id=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?
+        AND EXISTS(
+          SELECT 1 FROM supervisor_leases l
+          JOIN supervisor_workers w ON w.worker_id=l.worker_id
+          JOIN supervisor_resources r ON r.resource_id=l.resource_id
+          JOIN supervisor_telemetry_bindings b ON b.worker_id=l.worker_id
+          JOIN supervisor_execution_profiles p ON p.worker_id=l.worker_id AND p.resource_id=l.resource_id
+            AND p.operation=supervisor_execution_grants.operation
+            AND p.adapter_id=supervisor_execution_grants.adapter_id
+            AND p.adapter_version=supervisor_execution_grants.adapter_version
+          JOIN supervisor_execution_policy x ON x.singleton=1
+          JOIN supervisor_execution_fences f ON f.resource_id=l.resource_id
+            AND f.machine_id=supervisor_execution_grants.machine_id
+          WHERE l.lease_id=supervisor_execution_grants.lease_id
+            AND l.worker_id=supervisor_execution_grants.worker_id
+            AND l.resource_id=supervisor_execution_grants.resource_id
+            AND l.status='active' AND l.scope='compute:run' AND l.expires_at>?
+            AND w.enabled=1 AND r.enabled=1
+            AND b.telemetry_node_id=supervisor_execution_grants.machine_id
+            AND p.enabled=1 AND p.risk_ceiling='low' AND x.enabled=1
+            AND f.epoch=supervisor_execution_grants.fencing_epoch
+        ) RETURNING grant_id"""
+        first = self.db.execute(sql, (now, "grant-a", "worker-a", 1765238400, now)).fetchone()
+        second = self.db.execute(sql, (now, "grant-a", "worker-a", 1765238400, now)).fetchone()
+        self.assertEqual(first, ("grant-a",))
+        self.assertIsNone(second)
+
     def test_execution_grant_schema_requires_low_risk_and_tracks_revocation_and_consumption(self):
         now = "2026-12-09T00:00:00Z"
         self.db.execute(
