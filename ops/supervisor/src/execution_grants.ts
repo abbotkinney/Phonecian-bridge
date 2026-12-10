@@ -95,19 +95,20 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
   if(!ID.test(workerId)||!ID.test(grantId))return reply({error:"invalid worker or grant ID"},400);
   const nowSec=Math.floor(Date.now()/1000),nowIso=new Date().toISOString();
   const row=await env.DB.prepare(`SELECT g.grant_id,g.worker_id,g.lease_id,g.expires_at,g.fencing_epoch,g.revoked_at,
-    l.status AS lease_status,l.expires_at AS lease_expires_at,
+    l.status AS lease_status,l.scope,l.expires_at AS lease_expires_at,
     w.enabled AS worker_enabled,r.enabled AS resource_enabled,
     p.enabled AS profile_enabled,f.epoch AS current_epoch,x.enabled AS policy_enabled
     FROM supervisor_execution_grants g
-    JOIN supervisor_leases l ON l.lease_id=g.lease_id
+    JOIN supervisor_leases l ON l.lease_id=g.lease_id AND l.worker_id=g.worker_id AND l.resource_id=g.resource_id
     JOIN supervisor_workers w ON w.worker_id=g.worker_id
     JOIN supervisor_resources r ON r.resource_id=g.resource_id
+    JOIN supervisor_telemetry_bindings b ON b.worker_id=g.worker_id AND b.telemetry_node_id=g.machine_id
     JOIN supervisor_execution_profiles p ON p.worker_id=g.worker_id AND p.resource_id=g.resource_id AND p.operation=g.operation AND p.adapter_id=g.adapter_id AND p.adapter_version=g.adapter_version
     LEFT JOIN supervisor_execution_fences f ON f.resource_id=g.resource_id AND f.machine_id=g.machine_id
     JOIN supervisor_execution_policy x ON x.singleton=1
     WHERE g.grant_id=? AND g.worker_id=?`).bind(grantId,workerId).first<any>();
   if(!row)return reply({active:false,reason:"not-found"},404);
-  const active=!row.revoked_at&&row.expires_at>nowSec&&row.lease_status==="active"
+  const active=!row.revoked_at&&row.expires_at>nowSec&&row.lease_status==="active"&&row.scope==="compute:run"
     &&Date.parse(row.lease_expires_at)>Date.parse(nowIso)&&row.worker_enabled===1
     &&row.resource_enabled===1&&row.profile_enabled===1&&row.policy_enabled===1&&row.current_epoch===row.fencing_epoch;
   return reply({grant_id:grantId,worker_id:row.worker_id,lease_id:row.lease_id,active,reason:active?"active":"revoked-expired-or-superseded",
