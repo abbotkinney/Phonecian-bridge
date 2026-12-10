@@ -90,18 +90,19 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
   const row=await env.DB.prepare(`SELECT g.grant_id,g.expires_at,g.fencing_epoch,g.revoked_at,
     l.status AS lease_status,l.expires_at AS lease_expires_at,
     w.enabled AS worker_enabled,r.enabled AS resource_enabled,
-    p.enabled AS profile_enabled,f.epoch AS current_epoch
+    p.enabled AS profile_enabled,f.epoch AS current_epoch,x.enabled AS policy_enabled
     FROM supervisor_execution_grants g
     JOIN supervisor_leases l ON l.lease_id=g.lease_id
     JOIN supervisor_workers w ON w.worker_id=g.worker_id
     JOIN supervisor_resources r ON r.resource_id=g.resource_id
     JOIN supervisor_execution_profiles p ON p.worker_id=g.worker_id AND p.resource_id=g.resource_id AND p.operation=g.operation
     LEFT JOIN supervisor_execution_fences f ON f.resource_id=g.resource_id AND f.machine_id=g.machine_id
+    JOIN supervisor_execution_policy x ON x.singleton=1
     WHERE g.grant_id=? AND g.worker_id=?`).bind(grantId,workerId).first<any>();
   if(!row)return reply({active:false,reason:"not-found"},404);
   const active=!row.revoked_at&&row.expires_at>nowSec&&row.lease_status==="active"
     &&Date.parse(row.lease_expires_at)>Date.parse(nowIso)&&row.worker_enabled===1
-    &&row.resource_enabled===1&&row.profile_enabled===1&&row.current_epoch===row.fencing_epoch;
+    &&row.resource_enabled===1&&row.profile_enabled===1&&row.policy_enabled===1&&row.current_epoch===row.fencing_epoch;
   return reply({grant_id:grantId,active,reason:active?"active":"revoked-expired-or-superseded",
     expires_at:row.expires_at,fencing_epoch:row.fencing_epoch});
 }
