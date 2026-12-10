@@ -132,6 +132,8 @@ async function executionGrantRoute(r:Request,e:Env,p:string,m:string){
   const b=await body(r);
   return issueExecutionGrant(e,w.worker_id,b);
  }
+ const consume=p.match(/^\/v1\/supervisor\/execution-grants\/([\w-]+)\/consume$/);
+ if(m==="POST"&&consume)return consumeExecutionGrant(e,w.worker_id,consume[1]);
  const status=p.match(/^\/v1\/supervisor\/execution-grants\/([\w-]+)\/status$/);
  if(m==="GET"&&status)return executionGrantStatus(e,w.worker_id,status[1]);
  return error("not found",404);
