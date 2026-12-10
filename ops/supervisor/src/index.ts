@@ -1,7 +1,11 @@
+import { executionGrantStatus, issueExecutionGrant, publicExecutionKey } from "./execution_grants";
+
 export interface Env {
   DB: D1Database;
   PHONECIAN_SUPERVISOR_ADMIN_TOKEN: string;
-  ALLOWED_ORIGIN?: string;
+  PHONECIAN_SUPERVISOR_ED25519_PKCS8?: string;
+  PHONECIAN_SUPERVISOR_ED25519_PUBLIC_KEY?: string;
+  PHONECIAN_SUPERVISOR_ED25519_KEY_ID?: string;
 }
 const ID=/^[a-zA-Z0-9._-]{1,64}$/;
 const SCOPE=/^(db:(read|write)|compute:run|storage:(read|write)|network:send|telemetry:read|artifact:read|health:report)$/;
@@ -43,7 +47,7 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
   await audit(e,"admin","execution_profile.register",b.worker_id,b);
   return json({registered:true,...b,risk_ceiling:"low"},201);
  }
- const profileRevoke=p.match(/^\\/v1\\/supervisor\\/execution-profiles\\/([\\w.-]+)\\/([\\w.-]+)\\/([A-Za-z0-9._:-]+)$/);
+ const profileRevoke=p.match(/^\/v1\/supervisor\/execution-profiles\/([\w.-]+)\/([\w.-]+)\/([A-Za-z0-9._:-]+)$/);
  if(m==="DELETE"&&profileRevoke){
   const [workerId,resourceId,operation]=profileRevoke.slice(1);
   await e.DB.batch([
@@ -53,7 +57,7 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
   await audit(e,"admin","execution_profile.revoke",workerId,{resource_id:resourceId,operation});
   return json({revoked:true,worker_id:workerId,resource_id:resourceId,operation});
  }
- const executionGrantRevoke=p.match(/^\\/v1\\/supervisor\\/execution-grants\\/([\\w-]+)$/);
+ const executionGrantRevoke=p.match(/^\/v1\/supervisor\/execution-grants\/([\w-]+)$/);
  if(m==="DELETE"&&executionGrantRevoke){
   const grantId=executionGrantRevoke[1],now=new Date().toISOString();
   const q=await e.DB.prepare("UPDATE supervisor_execution_grants SET revoked_at=? WHERE grant_id=? AND revoked_at IS NULL").bind(now,grantId).run();
@@ -128,7 +132,7 @@ async function executionGrantRoute(r:Request,e:Env,p:string,m:string){
   const b=await body(r);
   return issueExecutionGrant(e,w.worker_id,b);
  }
- const status=p.match(/^\\/v1\\/supervisor\\/execution-grants\\/([\\w-]+)\\/status$/);
+ const status=p.match(/^\/v1\/supervisor\/execution-grants\/([\w-]+)\/status$/);
  if(m==="GET"&&status)return executionGrantStatus(e,w.worker_id,status[1]);
  return error("not found",404);
 }
