@@ -102,7 +102,7 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
     JOIN supervisor_leases l ON l.lease_id=g.lease_id
     JOIN supervisor_workers w ON w.worker_id=g.worker_id
     JOIN supervisor_resources r ON r.resource_id=g.resource_id
-    JOIN supervisor_execution_profiles p ON p.worker_id=g.worker_id AND p.resource_id=g.resource_id AND p.operation=g.operation
+    JOIN supervisor_execution_profiles p ON p.worker_id=g.worker_id AND p.resource_id=g.resource_id AND p.operation=g.operation AND p.adapter_id=g.adapter_id AND p.adapter_version=g.adapter_version
     LEFT JOIN supervisor_execution_fences f ON f.resource_id=g.resource_id AND f.machine_id=g.machine_id
     JOIN supervisor_execution_policy x ON x.singleton=1
     WHERE g.grant_id=? AND g.worker_id=?`).bind(grantId,workerId).first<any>();
