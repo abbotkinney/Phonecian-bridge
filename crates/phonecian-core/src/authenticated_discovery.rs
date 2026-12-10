@@ -307,6 +307,37 @@ mod tests {
     }
 
     #[test]
+    fn persisted_ingest_rejects_replay_after_process_restart() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("phonecian-auth-discovery-{nonce}.bin"));
+        let origin_key = signing_key(11);
+        let origin = node_key_from_public_key(&origin_key.verifying_key().to_bytes());
+        let local = NodeKey([1; 16]);
+        let relay = NodeKey([2; 16]);
+        {
+            let mut store = ReplayStore::open(&path, 8).unwrap();
+            let mut receiver = AuthenticatedDiscovery::new(local, 8);
+            assert_eq!(
+                receiver.ingest_persisted(signed(&origin_key, 4, 20), relay, 5, &mut store),
+                Ok(IngestResult::Accepted)
+            );
+        }
+        let mut store = ReplayStore::open(&path, 8).unwrap();
+        let mut restarted_receiver = AuthenticatedDiscovery::new(local, 8);
+        assert_eq!(
+            restarted_receiver.ingest_persisted(signed(&origin_key, 4, 20), relay, 8, &mut store),
+            Err(AuthenticationError::Replay)
+        );
+        assert_eq!(
+            restarted_receiver.ingest_persisted(signed(&origin_key, 5, 20), relay, 8, &mut store),
+            Ok(IngestResult::Accepted)
+        );
+        drop(store);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn replay_state_is_bounded() {
         let local = NodeKey([1; 16]);
         let relay = NodeKey([2; 16]);
