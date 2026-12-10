@@ -100,9 +100,10 @@ Admin bearer:
 
 Worker bearer:
 - `POST /v1/supervisor/execution-grants` with `lease_id`, `operation`, `parameters_digest` (full `sha256:` plus 64 lowercase hex digits), and `ttl_seconds`.
-- `GET /v1/supervisor/execution-grants/{grant_id}/status` for live revocation, lease, profile, worker/resource and fencing-epoch status.
+- `GET /v1/supervisor/execution-grants/{grant_id}/status` for live revocation, consumption, lease, profile, worker/resource and fencing-epoch status.
+- `POST /v1/supervisor/execution-grants/{grant_id}/consume` atomically consumes a grant once after rechecking current lease, worker, resource, node binding, profile, policy and fencing epoch. A consumed grant can never become active again.
 
-The signed payload uses deterministic field ordering shared with the Rust verifier. The worker does not choose its machine identity, resource, adapter, or risk ceiling: these are derived from the operator-bound node identity, active lease and registered execution profile. This experimental path does not yet authorize medium/high-risk or physical actuator operations.
+The signed payload uses deterministic field ordering shared with the Rust verifier. Grant consumption is durable in D1 and atomic; local replay journals provide an additional fail-closed layer. The worker does not choose its machine identity, resource, adapter, or risk ceiling: these are derived from the operator-bound node identity, active lease and registered execution profile. This experimental path does not yet authorize medium/high-risk or physical actuator operations.
 
 ### Migration and activation
 
