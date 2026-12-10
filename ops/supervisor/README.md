@@ -71,3 +71,49 @@ The resource envelope governs cooperating workers that request and obey leases. 
 ## Evidence
 
 The policy and lease tables are durable in D1. The API reports issued/released leases and abstract energy-unit accounting. Until a real resource adapter is connected, this proves scheduling decisions—not that a database query, compute task, or physical energy saving occurred.
+
+
+## Signed Kernel execution grants (experimental v0.1)
+
+The additive migration `migrations/0002_execution_grants.sql` creates a disabled-by-default execution-grant policy, operation profiles, fencing epochs, and a revocable grant ledger. `migrations/0003_execution_grant_consumption.sql` adds atomic one-time consumption for grants created by 0002. The canonical `schema.sql` includes the complete latest tables for fresh installs.
+
+**Safety defaults:** execution policy starts disabled; v0.1 only permits explicitly registered `low` risk profiles; an execution grant requires an active worker lease with exact `compute:run` scope and an operator-bound telemetry node ID; each grant binds the exact machine/resource/operation/parameter digest/adapter/version and expires no later than its lease. Issuing a newer grant for the same resource+machine advances a fencing epoch and makes older grants fail status checks.
+
+### Additional secrets
+
+Configure these Worker secrets/vars before enabling the feature:
+
+- `PHONECIAN_SUPERVISOR_ED25519_PKCS8`: base64-encoded PKCS#8 Ed25519 private key DER (secret).
+- `PHONECIAN_SUPERVISOR_ED25519_PUBLIC_KEY`: base64-encoded 32-byte raw Ed25519 public key.
+- `PHONECIAN_SUPERVISOR_ED25519_KEY_ID`: stable key identifier, e.g. `phonecian-ed25519-2026-01`.
+
+The public key is served at `GET /.well-known/phonecian-execution-key`. Never place the private key in the database, repository, logs, or client configuration. Keep old public keys available to verifiers until every grant signed by them has expired or been revoked.
+
+### Additional API
+
+Admin bearer:
+- `GET /v1/supervisor/execution-policy`
+- `PUT /v1/supervisor/execution-policy` with `{ "enabled": true, "max_ttl_seconds": 60 }` (only after keys and migration are configured).
+- `POST /v1/supervisor/execution-profiles` with `worker_id`, `resource_id`, exact `operation`, `adapter_id`, `adapter_version`, and `risk_ceiling: "low"`.
+- `DELETE /v1/supervisor/execution-profiles/{worker_id}/{resource_id}/{operation}`
+- `DELETE /v1/supervisor/execution-grants/{grant_id}`
+
+Worker bearer:
+- `POST /v1/supervisor/execution-grants` with `lease_id`, `operation`, `parameters_digest` (full `sha256:` plus 64 lowercase hex digits), and `ttl_seconds`.
+- `GET /v1/supervisor/execution-grants/{grant_id}/status` for live revocation, consumption, lease, profile, worker/resource and fencing-epoch status.
+- `POST /v1/supervisor/execution-grants/{grant_id}/consume` atomically consumes a grant once after rechecking current lease, worker, resource, node binding, profile, policy and fencing epoch. A consumed grant can never become active again.
+
+The signed payload uses deterministic field ordering shared with the Rust verifier. Grant consumption is durable in D1 and atomic; local replay journals provide an additional fail-closed layer. The worker does not choose its machine identity, resource, adapter, or risk ceiling: these are derived from the operator-bound node identity, active lease and registered execution profile. This experimental path does not yet authorize medium/high-risk or physical actuator operations.
+
+### Migration and activation
+
+1. Back up D1.
+2. Apply `migrations/0002_execution_grants.sql` and then `migrations/0003_execution_grant_consumption.sql` to an existing installation. Fresh installs get the complete schema, including `consumed_at`, from `schema.sql` and must not re-run additive migrations.
+3. Configure the Ed25519 secrets and verify the public-key endpoint.
+4. Register a worker, resource, telemetry-node binding, and existing `compute:run` grant.
+5. Create an active lease.
+6. Register an exact low-risk execution profile.
+7. Only then explicitly enable the execution policy.
+8. Verify signature and status from a test client before connecting a machine adapter.
+
+No deployment or D1 migration has been performed by this repository change.

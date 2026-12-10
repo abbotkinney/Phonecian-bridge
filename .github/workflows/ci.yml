@@ -29,3 +29,14 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Test workspace
         run: cargo test --workspace
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Typecheck Supervisor Worker
+        working-directory: ops/supervisor
+        run: npm install && npm run typecheck && npm run test:grants
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test Supervisor D1 schema
+        run: python -m unittest discover -s ops/supervisor/tests -v

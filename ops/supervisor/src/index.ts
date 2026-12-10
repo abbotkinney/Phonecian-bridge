@@ -1,6 +1,11 @@
+import { consumeExecutionGrant, executionGrantStatus, issueExecutionGrant, publicExecutionKey } from "./execution_grants";
+
 export interface Env {
   DB: D1Database;
   PHONECIAN_SUPERVISOR_ADMIN_TOKEN: string;
+  PHONECIAN_SUPERVISOR_ED25519_PKCS8?: string;
+  PHONECIAN_SUPERVISOR_ED25519_PUBLIC_KEY?: string;
+  PHONECIAN_SUPERVISOR_ED25519_KEY_ID?: string;
   ALLOWED_ORIGIN?: string;
 }
 const ID=/^[a-zA-Z0-9._-]{1,64}$/;
@@ -19,6 +24,47 @@ async function worker(r:Request,e:Env){const t=bearer(r);if(t.length<32)return n
 async function audit(e:Env,actor:string,action:string,target:string,detail:unknown){await e.DB.prepare("INSERT INTO supervisor_audit(audit_id,actor,action,target,detail,created_at) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),actor,action,target,JSON.stringify(detail),new Date().toISOString()).run()}
 async function adminRoute(r:Request,e:Env,p:string,m:string){
  if(!await isAdmin(r,e))return error("supervisor admin authorization required",401);
+ if(m==="GET"&&p==="/v1/supervisor/execution-policy"){
+  const policy=await e.DB.prepare("SELECT * FROM supervisor_execution_policy WHERE singleton=1").first();
+  return json({policy,signing_key_configured:!!(e.PHONECIAN_SUPERVISOR_ED25519_PKCS8&&e.PHONECIAN_SUPERVISOR_ED25519_PUBLIC_KEY&&e.PHONECIAN_SUPERVISOR_ED25519_KEY_ID),execution_enabled:(policy as any)?.enabled===1});
+ }
+ if(m==="PUT"&&p==="/v1/supervisor/execution-policy"){
+  const b=await body(r);
+  if(!b||typeof b.enabled!=="boolean"||!Number.isInteger(b.max_ttl_seconds)||b.max_ttl_seconds<5||b.max_ttl_seconds>300)return error("execution policy requires enabled and max_ttl_seconds between 5 and 300",400);
+  if(b.enabled&&!(e.PHONECIAN_SUPERVISOR_ED25519_PKCS8&&e.PHONECIAN_SUPERVISOR_ED25519_PUBLIC_KEY&&e.PHONECIAN_SUPERVISOR_ED25519_KEY_ID))return error("configure Ed25519 signing secrets before enabling execution grants",409);
+  await e.DB.prepare("UPDATE supervisor_execution_policy SET enabled=?,max_ttl_seconds=?,updated_at=? WHERE singleton=1").bind(b.enabled?1:0,b.max_ttl_seconds,new Date().toISOString()).run();
+  await audit(e,"admin","execution_policy.update","global",b);
+  return json({updated:true,enabled:b.enabled,max_ttl_seconds:b.max_ttl_seconds});
+ }
+ if(m==="POST"&&p==="/v1/supervisor/execution-profiles"){
+  const b=await body(r);
+  const OP=/^[A-Za-z0-9._:-]{1,96}$/;
+  if(!ID.test(b?.worker_id||"")||!ID.test(b?.resource_id||"")||!OP.test(b?.operation||"")||!ID.test(b?.adapter_id||"")||!ID.test(b?.adapter_version||"")||(b?.risk_ceiling??"low")!=="low")return error("invalid execution profile; v0.1 only permits explicit low-risk profiles",400);
+  const workerRow=await e.DB.prepare("SELECT worker_id FROM supervisor_workers WHERE worker_id=? AND enabled=1").bind(b.worker_id).first();
+  const resourceRow=await e.DB.prepare("SELECT resource_id FROM supervisor_resources WHERE resource_id=? AND enabled=1").bind(b.resource_id).first();
+  if(!workerRow||!resourceRow)return error("enabled worker and resource must exist",404);
+  await e.DB.prepare("INSERT INTO supervisor_execution_profiles(worker_id,resource_id,operation,adapter_id,adapter_version,risk_ceiling,enabled,updated_at) VALUES(?,?,?,?,?,'low',1,?) ON CONFLICT(worker_id,resource_id,operation) DO UPDATE SET adapter_id=excluded.adapter_id,adapter_version=excluded.adapter_version,risk_ceiling='low',enabled=1,updated_at=excluded.updated_at")
+   .bind(b.worker_id,b.resource_id,b.operation,b.adapter_id,b.adapter_version,new Date().toISOString()).run();
+  await audit(e,"admin","execution_profile.register",b.worker_id,b);
+  return json({registered:true,...b,risk_ceiling:"low"},201);
+ }
+ const profileRevoke=p.match(/^\/v1\/supervisor\/execution-profiles\/([\w.-]+)\/([\w.-]+)\/([A-Za-z0-9._:-]+)$/);
+ if(m==="DELETE"&&profileRevoke){
+  const [workerId,resourceId,operation]=profileRevoke.slice(1);
+  await e.DB.batch([
+   e.DB.prepare("UPDATE supervisor_execution_profiles SET enabled=0,updated_at=? WHERE worker_id=? AND resource_id=? AND operation=?").bind(new Date().toISOString(),workerId,resourceId,operation),
+   e.DB.prepare("UPDATE supervisor_execution_grants SET revoked_at=? WHERE worker_id=? AND resource_id=? AND operation=? AND revoked_at IS NULL").bind(new Date().toISOString(),workerId,resourceId,operation)
+  ]);
+  await audit(e,"admin","execution_profile.revoke",workerId,{resource_id:resourceId,operation});
+  return json({revoked:true,worker_id:workerId,resource_id:resourceId,operation});
+ }
+ const executionGrantRevoke=p.match(/^\/v1\/supervisor\/execution-grants\/([\w-]+)$/);
+ if(m==="DELETE"&&executionGrantRevoke){
+  const grantId=executionGrantRevoke[1],now=new Date().toISOString();
+  const q=await e.DB.prepare("UPDATE supervisor_execution_grants SET revoked_at=? WHERE grant_id=? AND revoked_at IS NULL").bind(now,grantId).run();
+  await audit(e,"admin","execution_grant.revoke",grantId,{});
+  return json({revoked:(q.meta.changes||0)>0,grant_id:grantId});
+ }
  if(m==="GET"&&p==="/v1/supervisor/policy"){const row=await e.DB.prepare("SELECT * FROM supervisor_policy WHERE singleton=1").first();return json(row)}
  if(m==="PUT"&&p==="/v1/supervisor/policy"){const b=await body(r);const vals=[b?.max_active_workers,b?.max_workers_per_project,b?.daily_energy_budget,b?.per_worker_daily_energy_cap,b?.max_lease_seconds];const limits=[[1,64],[1,16],[1,1000000],[1,100000],[30,3600]];if(vals.some((v,i)=>!Number.isInteger(v)||v<limits[i][0]||v>limits[i][1]))return error("policy values out of bounds",400);const active=await e.DB.prepare("SELECT COUNT(DISTINCT worker_id) AS workers FROM supervisor_leases WHERE status='active' AND expires_at>?").bind(new Date().toISOString()).first<{workers:number}>();if((active?.workers||0)>b.max_active_workers)return error("cannot lower worker cap below current active allocation; release leases first",409);await e.DB.prepare("UPDATE supervisor_policy SET max_active_workers=?,max_workers_per_project=?,daily_energy_budget=?,per_worker_daily_energy_cap=?,max_lease_seconds=?,updated_at=? WHERE singleton=1").bind(...vals,new Date().toISOString()).run();await audit(e,"admin","policy.update","global",b);return json({updated:true,policy:await e.DB.prepare("SELECT * FROM supervisor_policy WHERE singleton=1").first()})}
  if(m==="POST"&&p==="/v1/supervisor/workers"){const b=await body(r);if(!ID.test(b?.worker_id||"")||!ID.test(b?.project_id||""))return error("valid worker_id and project_id required",400);const t=token(),now=new Date().toISOString();await e.DB.prepare("INSERT INTO supervisor_workers(worker_id,project_id,token_hash,enabled,created_at,rotated_at) VALUES(?,?,?,1,?,?) ON CONFLICT(worker_id) DO UPDATE SET project_id=excluded.project_id,token_hash=excluded.token_hash,enabled=1,rotated_at=excluded.rotated_at").bind(b.worker_id,b.project_id,await hash(t),now,now).run();await audit(e,"admin","worker.register_or_rotate",b.worker_id,{project_id:b.project_id});return json({worker_id:b.worker_id,token:t,warning:"Copy this token now. It is shown once."},201)}
@@ -81,6 +127,18 @@ async function adminRoute(r:Request,e:Env,p:string,m:string){
  }
  return error("not found",404)
 }
+async function executionGrantRoute(r:Request,e:Env,p:string,m:string){
+ const w=await worker(r,e);if(!w)return error("worker authorization required",401);
+ if(m==="POST"&&p==="/v1/supervisor/execution-grants"){
+  const b=await body(r);
+  return issueExecutionGrant(e,w.worker_id,b);
+ }
+ const consume=p.match(/^\/v1\/supervisor\/execution-grants\/([\w-]+)\/consume$/);
+ if(m==="POST"&&consume)return consumeExecutionGrant(e,w.worker_id,consume[1]);
+ const status=p.match(/^\/v1\/supervisor\/execution-grants\/([\w-]+)\/status$/);
+ if(m==="GET"&&status)return executionGrantStatus(e,w.worker_id,status[1]);
+ return error("not found",404);
+}
 async function leaseRoute(r:Request,e:Env,p:string,m:string){
  const w=await worker(r,e);if(!w)return error("worker authorization required",401);
  if(m==="POST"&&p==="/v1/supervisor/leases"){
@@ -94,4 +152,4 @@ async function leaseRoute(r:Request,e:Env,p:string,m:string){
  const release=p.match(/^\/v1\/supervisor\/leases\/([\w-]+)\/release$/);if(m==="POST"&&release){const now=new Date().toISOString();const q=await e.DB.prepare("UPDATE supervisor_leases SET status='released',released_at=? WHERE lease_id=? AND worker_id=? AND status='active'").bind(now,release[1],w.worker_id).run();return json({released:(q.meta.changes||0)>0,lease_id:release[1]})}
  return error("not found",404)
 }
-export default {async fetch(r:Request,e:Env):Promise<Response>{const u=new URL(r.url),p=u.pathname,m=r.method;if(m==="OPTIONS")return out(r,e,new Response(null,{status:204}));if(m==="GET"&&p==="/healthz")return out(r,e,json({status:"ok",service:"phonecian-supervisor",mode:"deny-by-default"}));let res:Response;if(p.startsWith("/v1/supervisor/leases"))res=await leaseRoute(r,e,p,m);else if(p.startsWith("/v1/supervisor/"))res=await adminRoute(r,e,p,m);else res=error("not found",404);return out(r,e,res)}};
+export default {async fetch(r:Request,e:Env):Promise<Response>{const u=new URL(r.url),p=u.pathname,m=r.method;if(m==="OPTIONS")return out(r,e,new Response(null,{status:204}));if(m==="GET"&&p==="/healthz")return out(r,e,json({status:"ok",service:"phonecian-supervisor",mode:"deny-by-default"}));let res:Response;if(m==="GET"&&p==="/.well-known/phonecian-execution-key")res=await publicExecutionKey(e);else if(m==="DELETE"&&/^\/v1\/supervisor\/execution-grants\/[\w-]+$/.test(p))res=await adminRoute(r,e,p,m);else if(p==="/v1/supervisor/execution-grants"||p.startsWith("/v1/supervisor/execution-grants/"))res=await executionGrantRoute(r,e,p,m);else if(p.startsWith("/v1/supervisor/leases"))res=await leaseRoute(r,e,p,m);else if(p.startsWith("/v1/supervisor/"))res=await adminRoute(r,e,p,m);else res=error("not found",404);return out(r,e,res)}};
