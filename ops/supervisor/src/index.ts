@@ -1,4 +1,4 @@
-import { executionGrantStatus, issueExecutionGrant, publicExecutionKey } from "./execution_grants";
+import { consumeExecutionGrant, executionGrantStatus, issueExecutionGrant, publicExecutionKey } from "./execution_grants";
 
 export interface Env {
   DB: D1Database;
