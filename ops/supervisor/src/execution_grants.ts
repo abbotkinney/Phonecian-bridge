@@ -112,7 +112,7 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
   const active=!row.revoked_at&&!row.consumed_at&&row.expires_at>nowSec&&row.lease_status==="active"&&row.scope==="compute:run"
     &&Date.parse(row.lease_expires_at)>Date.parse(nowIso)&&row.worker_enabled===1
     &&row.resource_enabled===1&&row.profile_enabled===1&&row.policy_enabled===1&&row.current_epoch===row.fencing_epoch;
-  return reply({grant_id:grantId,worker_id:row.worker_id,lease_id:row.lease_id,active,reason:active?"active":"revoked-expired-or-superseded",
+  return reply({grant_id:grantId,worker_id:row.worker_id,lease_id:row.lease_id,active,reason:active?"active":row.consumed_at?"consumed":row.revoked_at?"revoked":"expired-or-superseded",
     expires_at:row.expires_at,fencing_epoch:row.fencing_epoch,current_epoch:row.current_epoch});
 }
 
