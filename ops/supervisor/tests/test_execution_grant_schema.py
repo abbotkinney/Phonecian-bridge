@@ -11,7 +11,8 @@ class ExecutionGrantSchemaTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.db.execute("PRAGMA foreign_keys = ON")
-        self.db.executescript(SCHEMA.read_text())
+        legacy_schema = SCHEMA.read_text().split("-- Additive signed execution-grant support")[0]
+        self.db.executescript(legacy_schema)
         self.db.executescript(MIGRATION.read_text())
 
     def tearDown(self):
@@ -51,7 +52,7 @@ class ExecutionGrantSchemaTests(unittest.TestCase):
                 ("worker-a", "resource-a", "motor.start", "adapter", "1", "high", 1, now),
             )
 
-    def test_execution_grant_schema_requires_low_risk_and_tracks_revocation(self):
+    def test_execution_grant_schema_requires_low_risk_and_tracks_revocation_and_consumption(self):
         now = "2026-12-09T00:00:00Z"
         self.db.execute(
             "INSERT INTO supervisor_workers VALUES(?,?,?,?,?,?)",
@@ -72,6 +73,14 @@ class ExecutionGrantSchemaTests(unittest.TestCase):
         self.db.execute(
             "INSERT INTO supervisor_execution_grants(grant_id,worker_id,lease_id,resource_id,machine_id,operation,adapter_id,adapter_version,parameters_digest,risk_ceiling,expires_at,fencing_epoch,key_id,signature,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             values,
+        )
+        self.db.execute(
+            "UPDATE supervisor_execution_grants SET consumed_at=? WHERE grant_id=?",
+            (now, "grant-a"),
+        )
+        self.assertEqual(
+            self.db.execute("SELECT consumed_at FROM supervisor_execution_grants").fetchone(),
+            (now,),
         )
         self.db.execute(
             "UPDATE supervisor_execution_grants SET revoked_at=? WHERE grant_id=?",
