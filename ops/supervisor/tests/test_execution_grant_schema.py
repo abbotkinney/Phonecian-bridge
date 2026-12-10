@@ -18,6 +18,13 @@ class ExecutionGrantSchemaTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
+    def test_fresh_schema_contains_consumed_at(self):
+        fresh = sqlite3.connect(":memory:")
+        fresh.executescript(SCHEMA.read_text())
+        columns = {row[1] for row in fresh.execute("PRAGMA table_info(supervisor_execution_grants)")}
+        self.assertIn("consumed_at", columns)
+        fresh.close()
+
     def test_execution_policy_defaults_disabled(self):
         row = self.db.execute(
             "SELECT enabled,max_ttl_seconds FROM supervisor_execution_policy WHERE singleton=1"
