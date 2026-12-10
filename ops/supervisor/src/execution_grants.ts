@@ -98,7 +98,7 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
   const row=await env.DB.prepare(`SELECT g.grant_id,g.worker_id,g.lease_id,g.expires_at,g.fencing_epoch,g.revoked_at,g.consumed_at,
     l.status AS lease_status,l.scope,l.expires_at AS lease_expires_at,
     w.enabled AS worker_enabled,r.enabled AS resource_enabled,
-    p.enabled AS profile_enabled,f.epoch AS current_epoch,x.enabled AS policy_enabled
+    p.enabled AS profile_enabled,p.risk_ceiling AS profile_risk_ceiling,f.epoch AS current_epoch,x.enabled AS policy_enabled
     FROM supervisor_execution_grants g
     JOIN supervisor_leases l ON l.lease_id=g.lease_id AND l.worker_id=g.worker_id AND l.resource_id=g.resource_id
     JOIN supervisor_workers w ON w.worker_id=g.worker_id
@@ -111,7 +111,7 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
   if(!row)return reply({active:false,reason:"not-found"},404);
   const active=!row.revoked_at&&!row.consumed_at&&row.expires_at>nowSec&&row.lease_status==="active"&&row.scope==="compute:run"
     &&Date.parse(row.lease_expires_at)>Date.parse(nowIso)&&row.worker_enabled===1
-    &&row.resource_enabled===1&&row.profile_enabled===1&&row.policy_enabled===1&&row.current_epoch===row.fencing_epoch;
+    &&row.resource_enabled===1&&row.profile_enabled===1&&row.profile_risk_ceiling==="low"&&row.policy_enabled===1&&row.current_epoch===row.fencing_epoch;
   return reply({grant_id:grantId,worker_id:row.worker_id,lease_id:row.lease_id,active,reason:active?"active":row.consumed_at?"consumed":row.revoked_at?"revoked":"expired-or-superseded",
     expires_at:row.expires_at,fencing_epoch:row.fencing_epoch,current_epoch:row.current_epoch});
 }
