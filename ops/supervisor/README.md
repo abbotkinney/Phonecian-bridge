@@ -75,7 +75,7 @@ The policy and lease tables are durable in D1. The API reports issued/released l
 
 ## Signed Kernel execution grants (experimental v0.1)
 
-The additive migration `migrations/0002_execution_grants.sql` creates a disabled-by-default execution-grant policy, operation profiles, fencing epochs, and a revocable grant ledger. The canonical `schema.sql` also includes these tables for fresh installs.
+The additive migration `migrations/0002_execution_grants.sql` creates a disabled-by-default execution-grant policy, operation profiles, fencing epochs, and a revocable grant ledger. `migrations/0003_execution_grant_consumption.sql` adds atomic one-time consumption for grants created by 0002. The canonical `schema.sql` includes the complete latest tables for fresh installs.
 
 **Safety defaults:** execution policy starts disabled; v0.1 only permits explicitly registered `low` risk profiles; an execution grant requires an active worker lease with exact `compute:run` scope and an operator-bound telemetry node ID; each grant binds the exact machine/resource/operation/parameter digest/adapter/version and expires no later than its lease. Issuing a newer grant for the same resource+machine advances a fencing epoch and makes older grants fail status checks.
 
@@ -108,7 +108,7 @@ The signed payload uses deterministic field ordering shared with the Rust verifi
 ### Migration and activation
 
 1. Back up D1.
-2. Apply `migrations/0002_execution_grants.sql` to an existing installation (fresh installs already get the tables from `schema.sql`).
+2. Apply `migrations/0002_execution_grants.sql` and then `migrations/0003_execution_grant_consumption.sql` to an existing installation. Fresh installs get the complete schema, including `consumed_at`, from `schema.sql` and must not re-run additive migrations.
 3. Configure the Ed25519 secrets and verify the public-key endpoint.
 4. Register a worker, resource, telemetry-node binding, and existing `compute:run` grant.
 5. Create an active lease.
