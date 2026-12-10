@@ -34,7 +34,7 @@ jobs:
           node-version: "22"
       - name: Typecheck Supervisor Worker
         working-directory: ops/supervisor
-        run: npm install && npm run typecheck
+        run: npm install && npm run typecheck && npm run test:grants
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
