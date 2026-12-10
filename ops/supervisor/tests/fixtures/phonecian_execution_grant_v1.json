@@ -1,0 +1,24 @@
+{
+  "key_id": "fixture-ed25519-v1",
+  "public_key": "VVv4rp5cMWH1-fRFTtV72txPmCTxgPQp-7ZRjfxwsts",
+  "payload": {
+    "grant_id": "grant-fixture-01",
+    "issuer": "phonecian-supervisor",
+    "subject_node": "node-a",
+    "target": {
+      "machine_id": "node-a",
+      "resource": "resource-a",
+      "operation": "sensor.read",
+      "parameters_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "adapter_id": "sensor-adapter",
+      "adapter_version": "1.0.0"
+    },
+    "risk_ceiling": "low",
+    "expires_at": 2000000000,
+    "fencing_epoch": 7,
+    "lease_id": "lease-fixture-01",
+    "worker_id": "worker-fixture-01"
+  },
+  "signature": "mx5bqld6NCxyzNdRERM2SshjV1XUc6tgIlmamBYgHm3imeyq2jXFgbbHBpJKfOTJpMpWjk-dIvU-jOxZ8MYKDg",
+  "canonical_json": "{\"grant_id\":\"grant-fixture-01\",\"issuer\":\"phonecian-supervisor\",\"subject_node\":\"node-a\",\"target\":{\"machine_id\":\"node-a\",\"resource\":\"resource-a\",\"operation\":\"sensor.read\",\"parameters_digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"adapter_id\":\"sensor-adapter\",\"adapter_version\":\"1.0.0\"},\"risk_ceiling\":\"low\",\"expires_at\":2000000000,\"fencing_epoch\":7,\"lease_id\":\"lease-fixture-01\",\"worker_id\":\"worker-fixture-01\"}"
+}
