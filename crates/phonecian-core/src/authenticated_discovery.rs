@@ -11,6 +11,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::discovery::{DiscoveryAdvertisement, DiscoveryTable, IngestResult, NodeKey};
+use crate::replay_store::{ReplayStore, ReplayStoreError};
 
 const DOMAIN: &[u8] = b"PHONECIAN-DISCOVERY-ADVERTISEMENT-V1";
 const MAX_SERVICES: usize = 32;
@@ -160,6 +161,31 @@ impl AuthenticatedDiscovery {
             self.highest_sequence.insert(origin, sequence);
         }
         Ok(result)
+    }
+
+    /// Verify and persist the per-origin sequence high-water mark before caching.
+    /// This path survives process restarts when the supplied ReplayStore is durable.
+    /// A sequence is consumed even if the bounded discovery cache later rejects it;
+    /// senders must advance rather than replay a previously authenticated packet.
+    pub fn ingest_persisted(
+        &mut self,
+        signed: SignedAdvertisement,
+        learned_from: NodeKey,
+        received_at_tick: u64,
+        replay_store: &mut ReplayStore,
+    ) -> Result<IngestResult, AuthenticationError> {
+        signed.verify()?;
+        let origin = signed.advertisement.origin;
+        let sequence = signed.advertisement.sequence;
+        match replay_store.advance(origin, sequence) {
+            Ok(()) => {}
+            Err(ReplayStoreError::Replay) => return Err(AuthenticationError::Replay),
+            Err(ReplayStoreError::CapacityFull) => return Err(AuthenticationError::ReplayStateFull),
+            Err(ReplayStoreError::Corrupt | ReplayStoreError::Io(_)) => {
+                return Err(AuthenticationError::ReplayStoreUnavailable);
+            }
+        }
+        self.ingest(signed, learned_from, received_at_tick)
     }
 
     pub fn expire(&mut self, now_tick: u64) -> usize {
