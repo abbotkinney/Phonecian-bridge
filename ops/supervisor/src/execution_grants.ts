@@ -87,7 +87,7 @@ export async function issueExecutionGrant(env:ExecutionGrantEnv,workerId:string,
 export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string,grantId:string):Promise<Response> {
   if(!ID.test(workerId)||!ID.test(grantId))return reply({error:"invalid worker or grant ID"},400);
   const nowSec=Math.floor(Date.now()/1000),nowIso=new Date().toISOString();
-  const row=await env.DB.prepare(`SELECT g.grant_id,g.expires_at,g.fencing_epoch,g.revoked_at,
+  const row=await env.DB.prepare(`SELECT g.grant_id,g.worker_id,g.lease_id,g.expires_at,g.fencing_epoch,g.revoked_at,
     l.status AS lease_status,l.expires_at AS lease_expires_at,
     w.enabled AS worker_enabled,r.enabled AS resource_enabled,
     p.enabled AS profile_enabled,f.epoch AS current_epoch,x.enabled AS policy_enabled
@@ -103,6 +103,6 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
   const active=!row.revoked_at&&row.expires_at>nowSec&&row.lease_status==="active"
     &&Date.parse(row.lease_expires_at)>Date.parse(nowIso)&&row.worker_enabled===1
     &&row.resource_enabled===1&&row.profile_enabled===1&&row.policy_enabled===1&&row.current_epoch===row.fencing_epoch;
-  return reply({grant_id:grantId,active,reason:active?"active":"revoked-expired-or-superseded",
-    expires_at:row.expires_at,fencing_epoch:row.fencing_epoch});
+  return reply({grant_id:grantId,worker_id:row.worker_id,lease_id:row.lease_id,active,reason:active?"active":"revoked-expired-or-superseded",
+    expires_at:row.expires_at,fencing_epoch:row.fencing_epoch,current_epoch:row.current_epoch});
 }
