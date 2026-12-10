@@ -10,7 +10,8 @@ const DIGEST=/^sha256:[0-9a-f]{64}$/;
 const reply=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 function decodeBase64(value:string):Uint8Array {
   const normalized=value.replace(/-/g,"+").replace(/_/g,"/");
-  const raw=atob(normalized);
+  const padded=normalized+"=".repeat((4-normalized.length%4)%4);
+  const raw=atob(padded);
   return Uint8Array.from(raw,c=>c.charCodeAt(0));
 }
 function encodeBase64Url(value:ArrayBuffer):string {
