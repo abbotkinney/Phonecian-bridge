@@ -6,6 +6,7 @@ export interface Env {
   PHONECIAN_SUPERVISOR_ED25519_PKCS8?: string;
   PHONECIAN_SUPERVISOR_ED25519_PUBLIC_KEY?: string;
   PHONECIAN_SUPERVISOR_ED25519_KEY_ID?: string;
+  ALLOWED_ORIGIN?: string;
 }
 const ID=/^[a-zA-Z0-9._-]{1,64}$/;
 const SCOPE=/^(db:(read|write)|compute:run|storage:(read|write)|network:send|telemetry:read|artifact:read|health:report)$/;
