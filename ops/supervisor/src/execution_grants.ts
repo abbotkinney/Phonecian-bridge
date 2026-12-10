@@ -94,7 +94,7 @@ export async function issueExecutionGrant(env:ExecutionGrantEnv,workerId:string,
 export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string,grantId:string):Promise<Response> {
   if(!ID.test(workerId)||!ID.test(grantId))return reply({error:"invalid worker or grant ID"},400);
   const nowSec=Math.floor(Date.now()/1000),nowIso=new Date().toISOString();
-  const row=await env.DB.prepare(`SELECT g.grant_id,g.worker_id,g.lease_id,g.expires_at,g.fencing_epoch,g.revoked_at,
+  const row=await env.DB.prepare(`SELECT g.grant_id,g.worker_id,g.lease_id,g.expires_at,g.fencing_epoch,g.revoked_at,g.consumed_at,
     l.status AS lease_status,l.scope,l.expires_at AS lease_expires_at,
     w.enabled AS worker_enabled,r.enabled AS resource_enabled,
     p.enabled AS profile_enabled,f.epoch AS current_epoch,x.enabled AS policy_enabled
@@ -108,9 +108,43 @@ export async function executionGrantStatus(env:ExecutionGrantEnv,workerId:string
     JOIN supervisor_execution_policy x ON x.singleton=1
     WHERE g.grant_id=? AND g.worker_id=?`).bind(grantId,workerId).first<any>();
   if(!row)return reply({active:false,reason:"not-found"},404);
-  const active=!row.revoked_at&&row.expires_at>nowSec&&row.lease_status==="active"&&row.scope==="compute:run"
+  const active=!row.revoked_at&&!row.consumed_at&&row.expires_at>nowSec&&row.lease_status==="active"&&row.scope==="compute:run"
     &&Date.parse(row.lease_expires_at)>Date.parse(nowIso)&&row.worker_enabled===1
     &&row.resource_enabled===1&&row.profile_enabled===1&&row.policy_enabled===1&&row.current_epoch===row.fencing_epoch;
   return reply({grant_id:grantId,worker_id:row.worker_id,lease_id:row.lease_id,active,reason:active?"active":"revoked-expired-or-superseded",
     expires_at:row.expires_at,fencing_epoch:row.fencing_epoch,current_epoch:row.current_epoch});
+}
+
+export async function consumeExecutionGrant(env:ExecutionGrantEnv,workerId:string,grantId:string):Promise<Response>{
+  if(!ID.test(workerId)||!ID.test(grantId))return reply({error:"invalid worker or grant ID"},400);
+  const now=new Date(),nowIso=now.toISOString(),nowSec=Math.floor(now.getTime()/1000);
+  const row=await env.DB.prepare(`UPDATE supervisor_execution_grants
+    SET consumed_at=?
+    WHERE grant_id=? AND worker_id=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?
+      AND EXISTS(
+        SELECT 1 FROM supervisor_leases l
+        JOIN supervisor_workers w ON w.worker_id=l.worker_id
+        JOIN supervisor_resources r ON r.resource_id=l.resource_id
+        JOIN supervisor_telemetry_bindings b ON b.worker_id=l.worker_id
+        JOIN supervisor_execution_profiles p ON p.worker_id=l.worker_id AND p.resource_id=l.resource_id
+          AND p.operation=supervisor_execution_grants.operation
+          AND p.adapter_id=supervisor_execution_grants.adapter_id
+          AND p.adapter_version=supervisor_execution_grants.adapter_version
+        JOIN supervisor_execution_policy x ON x.singleton=1
+        JOIN supervisor_execution_fences f ON f.resource_id=l.resource_id
+          AND f.machine_id=supervisor_execution_grants.machine_id
+        WHERE l.lease_id=supervisor_execution_grants.lease_id
+          AND l.worker_id=supervisor_execution_grants.worker_id
+          AND l.resource_id=supervisor_execution_grants.resource_id
+          AND l.status='active' AND l.scope='compute:run' AND l.expires_at>?
+          AND w.enabled=1 AND r.enabled=1
+          AND b.telemetry_node_id=supervisor_execution_grants.machine_id
+          AND p.enabled=1 AND p.risk_ceiling='low' AND x.enabled=1
+          AND f.epoch=supervisor_execution_grants.fencing_epoch
+      )
+    RETURNING grant_id`).bind(nowIso,grantId,workerId,nowSec,nowIso).first<{grant_id:string}>();
+  if(!row)return reply({consumed:false,grant_id:grantId,reason:"inactive-revoked-expired-or-already-consumed"},409);
+  await env.DB.prepare("INSERT INTO supervisor_audit(audit_id,actor,action,target,detail,created_at) VALUES(?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),workerId,"execution_grant.consume",grantId,JSON.stringify({consumed_at:nowIso}),nowIso).run();
+  return reply({consumed:true,grant_id:grantId,worker_id:workerId,consumed_at:nowIso});
 }
