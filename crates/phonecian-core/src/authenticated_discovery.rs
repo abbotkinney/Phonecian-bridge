@@ -11,7 +11,6 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::discovery::{DiscoveryAdvertisement, DiscoveryTable, IngestResult, NodeKey};
-use crate::replay_store::{ReplayStore, ReplayStoreError};
 
 const DOMAIN: &[u8] = b"PHONECIAN-DISCOVERY-ADVERTISEMENT-V1";
 const MAX_SERVICES: usize = 32;
@@ -34,7 +33,6 @@ pub enum AuthenticationError {
     InvalidSignature,
     Replay,
     ReplayStateFull,
-    ReplayStoreUnavailable,
 }
 
 /// Derive the compact node identifier from an Ed25519 public key.
@@ -164,31 +162,6 @@ impl AuthenticatedDiscovery {
         Ok(result)
     }
 
-    /// Verify and persist the per-origin sequence high-water mark before caching.
-    /// This path survives process restarts when the supplied ReplayStore is durable.
-    /// A sequence is consumed even if the bounded discovery cache later rejects it;
-    /// senders must advance rather than replay a previously authenticated packet.
-    pub fn ingest_persisted(
-        &mut self,
-        signed: SignedAdvertisement,
-        learned_from: NodeKey,
-        received_at_tick: u64,
-        replay_store: &mut ReplayStore,
-    ) -> Result<IngestResult, AuthenticationError> {
-        signed.verify()?;
-        let origin = signed.advertisement.origin;
-        let sequence = signed.advertisement.sequence;
-        match replay_store.advance(origin, sequence) {
-            Ok(()) => {}
-            Err(ReplayStoreError::Replay) => return Err(AuthenticationError::Replay),
-            Err(ReplayStoreError::CapacityFull) => return Err(AuthenticationError::ReplayStateFull),
-            Err(ReplayStoreError::Corrupt | ReplayStoreError::Io(_)) => {
-                return Err(AuthenticationError::ReplayStoreUnavailable);
-            }
-        }
-        self.ingest(signed, learned_from, received_at_tick)
-    }
-
     pub fn expire(&mut self, now_tick: u64) -> usize {
         self.table.expire(now_tick)
     }
@@ -304,37 +277,6 @@ mod tests {
             SignedAdvertisement::sign(advertisement, &key).err(),
             Some(AuthenticationError::InvalidServiceList)
         );
-    }
-
-    #[test]
-    fn persisted_ingest_rejects_replay_after_process_restart() {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("phonecian-auth-discovery-{nonce}.bin"));
-        let origin_key = signing_key(11);
-        let origin = node_key_from_public_key(&origin_key.verifying_key().to_bytes());
-        let local = NodeKey([1; 16]);
-        let relay = NodeKey([2; 16]);
-        {
-            let mut store = ReplayStore::open(&path, 8).unwrap();
-            let mut receiver = AuthenticatedDiscovery::new(local, 8);
-            assert_eq!(
-                receiver.ingest_persisted(signed(&origin_key, 4, 20), relay, 5, &mut store),
-                Ok(IngestResult::Accepted)
-            );
-        }
-        let mut store = ReplayStore::open(&path, 8).unwrap();
-        let mut restarted_receiver = AuthenticatedDiscovery::new(local, 8);
-        assert_eq!(
-            restarted_receiver.ingest_persisted(signed(&origin_key, 4, 20), relay, 8, &mut store),
-            Err(AuthenticationError::Replay)
-        );
-        assert_eq!(
-            restarted_receiver.ingest_persisted(signed(&origin_key, 5, 20), relay, 8, &mut store),
-            Ok(IngestResult::Accepted)
-        );
-        drop(store);
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]
