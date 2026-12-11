@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://phonecian.local/schemas/rlink-authorization-view-v1.json",
+  "title": "Phonecian Supervisor R-LINK read-only authorization view",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "generated_at",
+    "authorization_basis",
+    "identity_verified",
+    "radio_privileges_enabled",
+    "nodes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "phonecian-rlink-authorization-view/1"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "authorization_basis": {
+      "const": "active Supervisor lease plus operator-attested telemetry-node binding"
+    },
+    "identity_verified": {
+      "const": false
+    },
+    "radio_privileges_enabled": {
+      "const": false
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "telemetry_node_id",
+          "worker_id",
+          "project_id",
+          "active_leases"
+        ],
+        "properties": {
+          "telemetry_node_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "worker_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "active_leases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "lease_id",
+                "resource_id",
+                "scope",
+                "expires_at"
+              ],
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "resource_id": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
