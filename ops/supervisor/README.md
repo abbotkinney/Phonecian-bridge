@@ -56,7 +56,7 @@ Admin bearer:
 - `POST /v1/supervisor/grants` — grant an exact scope.
 - `DELETE /v1/supervisor/grants/{worker_id}/{resource_id}/{scope}` — revoke a grant.
 - `GET /v1/supervisor/status` — policy, active leases, and daily energy totals.
-- `GET /v1/supervisor/rlink-authorizations` — sanitized active leases joined to operator-attested telemetry-node bindings for R-LINK read-only display. Requires the Supervisor admin bearer; returns `identity_verified:false` and `radio_privileges_enabled:false`.
+- `GET /v1/supervisor/rlink-authorizations` — sanitized active leases joined to operator-attested telemetry-node bindings for R-LINK read-only display. Requires the dedicated `PHONECIAN_SUPERVISOR_RLINK_READ_TOKEN` secret (minimum 32 characters), not the admin bearer; returns `identity_verified:false` and `radio_privileges_enabled:false`. Set the same read-only token in the R-LINK collector as `PHONECIAN_SUPERVISOR_RLINK_READ_TOKEN`.
 - `POST /v1/supervisor/workers/{worker_id}/disable` — disable a worker.
 
 Worker bearer:
