@@ -33,6 +33,7 @@ pub struct DiscoveryPacket {
 
 #[derive(Debug)]
 pub enum ExchangeError {
+    UnknownSender,
     MalformedPacket,
     InvalidSignature(AuthenticationError),
     Storage(ReplayStoreError),
@@ -42,6 +43,7 @@ pub enum ExchangeError {
 impl std::fmt::Display for ExchangeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::UnknownSender => write!(f, "sender is not an authenticated direct neighbor"),
             Self::MalformedPacket => write!(f, "malformed discovery packet"),
             Self::InvalidSignature(error) => write!(f, "invalid discovery signature: {error:?}"),
             Self::Storage(error) => write!(f, "discovery storage error: {error}"),
@@ -208,6 +210,10 @@ impl PeerExchange {
         })
     }
 
+    /// Record a direct neighbor only after the transport adapter has
+    /// authenticated the peer session and verified that the peer is directly
+    /// connected. This method records that result; it does not perform the
+    /// transport authentication itself.
     pub fn observe_direct_neighbor(&mut self, neighbor: DirectNeighbor) {
         self.receiver.observe_neighbor(neighbor);
     }
@@ -218,6 +224,17 @@ impl PeerExchange {
         learned_from: NodeKey,
         received_at_tick: u64,
     ) -> Result<ReceiveDisposition, ExchangeError> {
+        // Reject unknown senders before parsing or verifying attacker-controlled
+        // packet bytes. The transport adapter must bind learned_from to its
+        // authenticated session identity before calling this method.
+        if !self
+            .receiver
+            .direct_neighbors()
+            .any(|neighbor| neighbor.peer == learned_from)
+        {
+            return Err(ExchangeError::UnknownSender);
+        }
+
         let packet = DiscoveryPacket::decode(packet_bytes)?;
         if packet.hops_remaining == 0 {
             return Ok(ReceiveDisposition::HopLimitReached);
@@ -372,12 +389,48 @@ mod tests {
         let _ = fs::remove_file(file);
     }
 
+
+    #[test]
+    fn unknown_sender_is_rejected_before_replay_state_or_cache_changes() {
+        let file = path();
+        let local = NodeKey([1; 16]);
+        let sender = NodeKey([2; 16]);
+        let mut exchange = PeerExchange::open(local, 8, &file).unwrap();
+        let encoded = packet(9, 4, 3).encode().unwrap();
+
+        assert!(matches!(
+            exchange.receive(&encoded, sender, 10),
+            Err(ExchangeError::UnknownSender)
+        ));
+        assert_eq!(exchange.remote_count(), 0);
+
+        // The same valid packet remains admissible after the transport layer
+        // records the sender as an authenticated direct neighbor.
+        exchange.observe_direct_neighbor(DirectNeighbor {
+            peer: sender,
+            observed_at_tick: 11,
+            link_quality_class: 3,
+        });
+        assert!(matches!(
+            exchange.receive(&encoded, sender, 12).unwrap(),
+            ReceiveDisposition::Accepted { .. }
+        ));
+        assert_eq!(exchange.remote_count(), 1);
+        let _ = fs::remove_file(file);
+    }
+
     #[test]
     fn replayed_packet_is_suppressed_and_zero_hop_is_not_forwarded() {
         let file = path();
         let local = NodeKey([1; 16]);
         let incoming = NodeKey([2; 16]);
         let mut exchange = PeerExchange::open(local, 8, &file).unwrap();
+
+        exchange.observe_direct_neighbor(DirectNeighbor {
+            peer: incoming,
+            observed_at_tick: 1,
+            link_quality_class: 3,
+        });
 
         let encoded = packet(9, 4, 3).encode().unwrap();
         assert!(matches!(
