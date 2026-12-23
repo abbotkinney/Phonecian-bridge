@@ -2,8 +2,9 @@
 //!
 //! The caller must bind this receiver to an authenticated transport session.
 //! This module validates page signatures, sender consistency, contiguous page
-//! indexes, global ordering, duplicate origins, and total resource bounds. It
-//! does not authenticate the transport or admit advertisements into discovery.
+//! indexes (including bounded out-of-order arrival), global ordering, duplicate
+//! origins, and total resource bounds. It does not authenticate the transport
+//! or admit advertisements into discovery.
 
 use std::collections::BTreeMap;
 
@@ -15,6 +16,7 @@ use crate::inventory_protocol::{InventoryPageError, SignedInventoryPage};
 pub enum InventorySessionError {
     InvalidLimits,
     PageAfterCompletion,
+    DuplicatePage,
     WrongSender,
     UnexpectedPageIndex,
     TooManyPages,
@@ -46,6 +48,7 @@ pub struct InventorySession {
     max_pages: u32,
     max_entries: usize,
     entries: BTreeMap<NodeKey, u64>,
+    pending_pages: BTreeMap<u32, SignedInventoryPage>,
     complete: bool,
 }
 
@@ -62,6 +65,7 @@ impl InventorySession {
             max_pages,
             max_entries,
             entries: BTreeMap::new(),
+            pending_pages: BTreeMap::new(),
             complete: false,
         })
     }
@@ -82,49 +86,86 @@ impl InventorySession {
         &mut self,
         page: SignedInventoryPage,
     ) -> Result<bool, InventorySessionError> {
+        if page.page_index >= self.max_pages {
+            return Err(InventorySessionError::TooManyPages);
+        }
         if let Some(sender) = self.expected_sender {
             if page.sender != sender {
                 return Err(InventorySessionError::WrongSender);
             }
         }
-        if page.page_index != self.next_page_index {
-            return Err(InventorySessionError::UnexpectedPageIndex);
+        if page.page_index < self.next_page_index
+            || self.pending_pages.contains_key(&page.page_index)
+        {
+            return Err(InventorySessionError::DuplicatePage);
         }
-        if self.next_page_index >= self.max_pages {
-            return Err(InventorySessionError::TooManyPages);
+        if self
+            .pending_pages
+            .range(..page.page_index)
+            .any(|(_, pending)| !pending.has_more)
+            || (!page.has_more
+                && self
+                    .pending_pages
+                    .range((page.page_index + 1)..)
+                    .next()
+                    .is_some())
+        {
+            return Err(InventorySessionError::PageAfterCompletion);
         }
-        if self.entries.len().saturating_add(page.entries.len()) > self.max_entries {
-            return Err(InventorySessionError::TooManyEntries);
-        }
-        if let (Some(last), Some(first)) = (
-            self.entries.keys().next_back(),
-            page.entries.first().map(|entry| &entry.origin),
-        ) {
-            if first <= last {
-                return Err(if first == last {
-                    InventorySessionError::DuplicateOrigin
-                } else {
-                    InventorySessionError::NonGlobalOrdering
-                });
+
+        // Buffer out-of-order arrivals. Work on copies so a bad page never
+        // partially mutates the accepted snapshot or the reorder queue.
+        let sender = self.expected_sender.unwrap_or(page.sender);
+        let mut pending = self.pending_pages.clone();
+        pending.insert(page.page_index, page);
+        let mut entries = self.entries.clone();
+        let mut next_page_index = self.next_page_index;
+        let mut complete = false;
+
+        while let Some(next_page) = pending.get(&next_page_index).cloned() {
+            if entries.len().saturating_add(next_page.entries.len()) > self.max_entries {
+                return Err(InventorySessionError::TooManyEntries);
             }
-        }
-        for entry in &page.entries {
-            if self.entries.contains_key(&entry.origin) {
-                return Err(InventorySessionError::DuplicateOrigin);
+            if let (Some(last), Some(first)) = (
+                entries.keys().next_back(),
+                next_page.entries.first().map(|entry| &entry.origin),
+            ) {
+                if first <= last {
+                    return Err(if first == last {
+                        InventorySessionError::DuplicateOrigin
+                    } else {
+                        InventorySessionError::NonGlobalOrdering
+                    });
+                }
+            }
+            for entry in &next_page.entries {
+                if entries.contains_key(&entry.origin) {
+                    return Err(InventorySessionError::DuplicateOrigin);
+                }
+            }
+            for InventoryEntry {
+                origin,
+                highest_sequence,
+            } in &next_page.entries
+            {
+                entries.insert(*origin, *highest_sequence);
+            }
+            pending.remove(&next_page_index);
+            next_page_index += 1;
+            if !next_page.has_more {
+                if !pending.is_empty() {
+                    return Err(InventorySessionError::PageAfterCompletion);
+                }
+                complete = true;
+                break;
             }
         }
 
-        // Commit only after every validation above succeeds.
-        self.expected_sender = Some(page.sender);
-        for InventoryEntry {
-            origin,
-            highest_sequence,
-        } in page.entries
-        {
-            self.entries.insert(origin, highest_sequence);
-        }
-        self.next_page_index += 1;
-        self.complete = !page.has_more;
+        self.expected_sender = Some(sender);
+        self.pending_pages = pending;
+        self.entries = entries;
+        self.next_page_index = next_page_index;
+        self.complete = complete;
         Ok(self.complete)
     }
 
@@ -151,6 +192,11 @@ impl InventorySession {
 
     pub fn accepted_page_count(&self) -> u32 {
         self.next_page_index
+    }
+
+    /// Number of authenticated pages buffered while waiting for an earlier page.
+    pub fn buffered_page_count(&self) -> usize {
+        self.pending_pages.len()
     }
 }
 
@@ -197,14 +243,39 @@ mod tests {
     }
 
     #[test]
-    fn rejects_out_of_order_page_without_mutating_session() {
-        let signer = key(7);
+    fn buffers_multiple_out_of_order_pages_until_gap_is_filled() {
+        let signer = key(9);
         let mut session = InventorySession::new(4, 10).unwrap();
-        assert_eq!(
-            session.accept_page(&page(&signer, 1, false, vec![entry(1, 1)])),
-            Err(InventorySessionError::UnexpectedPageIndex)
-        );
+        assert!(!session
+            .accept_page(&page(&signer, 2, false, vec![entry(3, 7)]))
+            .unwrap());
+        assert!(!session
+            .accept_page(&page(&signer, 1, true, vec![entry(2, 5)]))
+            .unwrap());
+        assert_eq!(session.buffered_page_count(), 2);
         assert_eq!(session.accepted_page_count(), 0);
+        assert!(session
+            .accept_page(&page(&signer, 0, true, vec![entry(1, 3)]))
+            .unwrap());
+        assert_eq!(session.buffered_page_count(), 0);
+        assert_eq!(session.accepted_page_count(), 3);
+        assert_eq!(
+            session.completed_entries().unwrap(),
+            vec![entry(1, 3), entry(2, 5), entry(3, 7)]
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_buffered_page_index() {
+        let signer = key(9);
+        let mut session = InventorySession::new(4, 10).unwrap();
+        let second = page(&signer, 1, false, vec![entry(2, 5)]);
+        assert!(!session.accept_page(&second).unwrap());
+        assert_eq!(
+            session.accept_page(&second),
+            Err(InventorySessionError::DuplicatePage)
+        );
+        assert_eq!(session.buffered_page_count(), 1);
     }
 
     #[test]
