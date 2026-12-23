@@ -2,8 +2,9 @@
 //!
 //! The caller must bind this receiver to an authenticated transport session.
 //! This module validates page signatures, sender consistency, contiguous page
-//! indexes, global ordering, duplicate origins, and total resource bounds. It
-//! does not authenticate the transport or admit advertisements into discovery.
+//! indexes (including bounded out-of-order arrival), global ordering, duplicate
+//! origins, and total resource bounds. It does not authenticate the transport
+//! or admit advertisements into discovery.
 
 use std::collections::BTreeMap;
 
