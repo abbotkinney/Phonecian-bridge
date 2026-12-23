@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::discovery::{DiscoveryAdvertisement, DiscoveryTable, IngestResult, NodeKey};
@@ -73,8 +73,11 @@ impl SignedAdvertisement {
 
         let key = VerifyingKey::from_bytes(&self.public_key)
             .map_err(|_| AuthenticationError::InvalidPublicKey)?;
+        if key.is_weak() {
+            return Err(AuthenticationError::InvalidPublicKey);
+        }
         let signature = Signature::from_bytes(&self.signature);
-        key.verify(
+        key.verify_strict(
             &signing_bytes(&self.advertisement, &self.public_key),
             &signature,
         )
@@ -208,6 +211,22 @@ mod tests {
             ],
         };
         SignedAdvertisement::sign(advertisement, origin_key).unwrap()
+    }
+
+    #[test]
+    fn rejects_all_zero_public_key_and_signature_regression() {
+        let public_key = [0u8; 32];
+        let packet = SignedAdvertisement {
+            advertisement: DiscoveryAdvertisement {
+                origin: node_key_from_public_key(&public_key),
+                sequence: 1,
+                lease_ticks: 20,
+                services: Vec::new(),
+            },
+            public_key,
+            signature: [0u8; 64],
+        };
+        assert_eq!(packet.verify(), Err(AuthenticationError::InvalidPublicKey));
     }
 
     #[test]
