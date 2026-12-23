@@ -5,7 +5,7 @@
 //! advertisement payload remains available. Requested advertisements must still
 //! pass their own origin signature and durable replay checks.
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 
 use crate::anti_entropy::{InventoryEntry, InventoryError};
 use crate::authenticated_discovery::node_key_from_public_key;
@@ -91,7 +91,10 @@ impl SignedInventoryPage {
         }
         let key = VerifyingKey::from_bytes(&self.public_key)
             .map_err(|_| InventoryPageError::InvalidPublicKey)?;
-        key.verify(
+        if key.is_weak() {
+            return Err(InventoryPageError::InvalidPublicKey);
+        }
+        key.verify_strict(
             &self.signing_bytes(),
             &Signature::from_bytes(&self.signature),
         )
